@@ -253,11 +253,14 @@ function barisObat(r){
   const infus = infusTeks(r), rute = ruteTeks(r.cara_pemberian);
   const det = Array.isArray(r.detail_obat) && r.detail_obat.length > 1 ? r.detail_obat : null;
   if (det) {
-    return det.map(d => ({
-      nama: d.obatNama || '',
-      dosis: (d.dosisMg != null && d.dosisMg !== '') ? numTxt(d.dosisMg) + ' mg' : dosisDariTeks(d.obatDosis),
-      ambil: d.ambil || '', infus, rute
-    }));
+    // beberapa obat dalam 1 pelarut -> SATU baris: "Ifosfamid + Mesna" | "500 mg + 500 mg" | "a + b"
+    const gabung = arr => arr.filter(x => String(x || '').trim() !== '').join(' + ');
+    return [{
+      nama: gabung(det.map(d => d.obatNama || '')),
+      dosis: gabung(det.map(d => (d.dosisMg != null && d.dosisMg !== '') ? numTxt(d.dosisMg) + ' mg' : dosisDariTeks(d.obatDosis))),
+      ambil: gabung(det.map(d => d.ambil || '')),
+      infus, rute
+    }];
   }
   const namaFallback = String(r.obat_dosis||'').replace(/\bInjeksi\b\s*/gi,'').replace(/\(.*?\)/g,'').replace(/\s{2,}/g,' ').trim();
   return [{
