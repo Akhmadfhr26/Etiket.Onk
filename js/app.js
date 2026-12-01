@@ -1054,6 +1054,16 @@ function itemTemplate(uid) {
       <div><label>Konsentrasi (otomatis)</label><input type="text" id="konsentrasiInfo_${uid}" disabled></div>
     </div>
     <div class="calc-box hidden" id="calcBox_${uid}">Volume yang diambil: <b id="calcResult_${uid}">-</b> mL</div>
+    <details class="mini-kal" id="mkBox_${uid}" style="margin:4px 0 10px;">
+      <summary style="cursor:pointer;font-size:13px;color:var(--muted,#667);">🧮 Cek dosis (mg/m² × BSA) <span class="muted" style="font-weight:400;">· hanya untuk cross-check, tidak disimpan</span></summary>
+      <div style="padding:8px 0 2px;">
+        <div class="row2">
+          <div><label>Dosis per m² (mg/m²)</label><input type="text" inputmode="decimal" id="mkDm2_${uid}" placeholder="mis. 175"></div>
+          <div><label>BSA (otomatis dari BB/TB)</label><input type="text" id="mkBsa_${uid}" disabled></div>
+        </div>
+        <div class="hint" id="mkOut_${uid}" style="margin-top:6px;font-size:13px;"></div>
+      </div>
+    </details>
     <label>Nama Obat &amp; Dosis (tampil di etiket) *</label>
     <input type="text" id="obatDosis_${uid}" placeholder="Ondansetron Injeksi (3 mg)">
     <div class="row2">
@@ -2345,3 +2355,72 @@ checkSession();
 supabase.auth.onAuthStateChange((event) => {
   if (event === 'SIGNED_OUT') showLogin();
 });
+
+
+/* ============================================================
+   MINI KALKULATOR DOSIS (mg/m² × BSA) per item obat — Entri etiket kemo
+   Hanya alat bantu cross-check: tidak mengubah isi form, tidak disimpan.
+   BSA diambil dari kartu "Data Klinis Formulir Sitostatika" (sito_bsa,
+   atau dihitung dari sito_bb / sito_tb bila BSA masih kosong).
+   ============================================================ */
+(function () {
+  const $ = id => document.getElementById(id);
+  const num = v => { const x = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(x) ? null : x; };
+  const fmt = x => String(Number(x.toFixed(2))).replace('.', ',');
+
+  function bsaAktif() {
+    const el = $('sito_bsa');
+    const v = el ? num(el.value) : null;
+    if (v > 0) return v;
+    const bb = $('sito_bb') ? num($('sito_bb').value) : null;
+    const tb = $('sito_tb') ? num($('sito_tb').value) : null;
+    if (!(bb > 0 && tb > 0)) return null;
+    const metode = $('sito_metode') ? $('sito_metode').value : 'mosteller';
+    return metode === 'dubois'
+      ? 0.007184 * Math.pow(bb, 0.425) * Math.pow(tb, 0.725)
+      : Math.sqrt(bb * tb / 3600);
+  }
+
+  function refresh(uid) {
+    const out = $('mkOut_' + uid);
+    if (!out) return;
+    const bsa = bsaAktif();
+    const dm2 = num($('mkDm2_' + uid).value);
+    const dosis = $('dosisMg_' + uid) ? num($('dosisMg_' + uid).value) : null;
+    $('mkBsa_' + uid).value = bsa ? fmt(bsa) + ' m²' : '';
+
+    if (!bsa) { out.innerHTML = 'BSA belum tersedia. Isi <b>BB &amp; TB</b> di kartu Data Klinis di atas.'; return; }
+    const parts = [];
+    if (dm2 != null && dm2 > 0) {
+      const hasil = dm2 * bsa;
+      parts.push('<b>' + fmt(dm2) + ' mg/m² × ' + fmt(bsa) + ' m² = ' + fmt(hasil) + ' mg</b>');
+      if (dosis > 0) {
+        const sel = (dosis - hasil) / hasil * 100;
+        const warna = Math.abs(sel) > 10 ? '#c0392b' : Math.abs(sel) > 5 ? '#b9770e' : '#1e8449';
+        parts.push('Dosis terisi ' + fmt(dosis) + ' mg · selisih <b style="color:' + warna + ';">' + (sel > 0 ? '+' : '') + sel.toFixed(1).replace('.', ',') + '%</b>');
+      } else {
+        parts.push('<span class="muted">Dosis Diminta belum diisi.</span>');
+      }
+    } else if (dosis > 0) {
+      parts.push('Dosis terisi ' + fmt(dosis) + ' mg = <b>' + fmt(dosis / bsa) + ' mg/m²</b> (BSA ' + fmt(bsa) + ' m²)');
+    } else {
+      parts.push('<span class="muted">Isi dosis per m² untuk menghitung.</span>');
+    }
+    out.innerHTML = parts.join('<br>');
+  }
+
+  // ketik dosis/mg-per-m² -> hitung ulang item itu
+  document.addEventListener('input', e => {
+    const id = (e.target && e.target.id) || '';
+    if (id.startsWith('mkDm2_') || id.startsWith('dosisMg_')) refresh(id.split('_')[1]);
+  });
+  document.addEventListener('toggle', e => {
+    const id = (e.target && e.target.id) || '';
+    if (id.startsWith('mkBox_') && e.target.open) refresh(id.split('_')[1]);
+  }, true);
+
+  // BSA/BB/TB di kartu klinis bisa berubah lewat isi otomatis (tanpa event) -> sinkron berkala, hanya panel yang terbuka
+  setInterval(() => {
+    document.querySelectorAll('details.mini-kal[open]').forEach(d => refresh(d.id.split('_')[1]));
+  }, 700);
+})();
