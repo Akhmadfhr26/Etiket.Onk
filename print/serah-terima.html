@@ -107,6 +107,7 @@ function totalVolumeTpn(kom){
     const n = parseFloat(m[1].replace(',','.')); if (!isNaN(n)) { total += n; count++; } });
   return count ? (Math.round(total*100)/100) + ' mL' : '';
 }
+function qtyTpn(r){ return Math.max(1, parseInt(r.qty,10) || 1); }
 function ubahJenis(){
   const j = document.getElementById('fJenis').value;
   document.getElementById('lblBasis').style.display = (j === 'kemo' && HAS_CETAK.v) ? '' : 'none';
@@ -158,14 +159,15 @@ function bangunDokumen(allRows, key, judulSumber, jenis){
   const BOX = '&#9744;'; // ☐
   const tabel = groups.map((g,i) => `
     <table class="pasien">
-      <colgroup><col style="width:7mm"><col><col style="width:42mm"><col style="width:20mm"><col style="width:20mm"><col style="width:24mm"></colgroup>
-      <tr class="ph"><td colspan="6"><span class="hapus noprint" data-hp="${esc(encodeURIComponent(g.key))}" title="Hapus pasien ini dari dokumen (mis. batal kemo)">✕ Hapus pasien</span>${i+1}. ${esc(g.nama)} <span class="sub">&nbsp;|&nbsp; No. RM ${esc(g.rm||'-')}${g.lahir ? ' &nbsp;|&nbsp; Lahir: '+esc(fmtDate(g.lahir)) : ''}${g.lokasi ? ' &nbsp;|&nbsp; Ruang: '+esc(g.lokasi) : ''}</span></td></tr>
-      <tr class="ch"><th>No</th><th>${TPN ? 'Komposisi TPN' : 'Nama Obat &amp; Dosis'}</th><th>${TPN ? 'Total Vol. / BUD' : 'Pelarut / BUD'}</th><th>Diserahkan<br>(Farmasi)</th><th>Diterima<br>(Perawat)</th><th>Ket.</th></tr>
+      <colgroup><col style="width:7mm"><col><col style="width:42mm">${TPN ? '<col style="width:14mm">' : ''}<col style="width:20mm"><col style="width:20mm"><col style="width:24mm"></colgroup>
+      <tr class="ph"><td colspan="${TPN ? 7 : 6}"><span class="hapus noprint" data-hp="${esc(encodeURIComponent(g.key))}" title="Hapus pasien ini dari dokumen (mis. batal kemo)">✕ Hapus pasien</span>${i+1}. ${esc(g.nama)} <span class="sub">&nbsp;|&nbsp; No. RM ${esc(g.rm||'-')}${g.lahir ? ' &nbsp;|&nbsp; Lahir: '+esc(fmtDate(g.lahir)) : ''}${g.lokasi ? ' &nbsp;|&nbsp; Ruang: '+esc(g.lokasi) : ''}</span></td></tr>
+      <tr class="ch"><th>No</th><th>${TPN ? 'Komposisi TPN' : 'Nama Obat &amp; Dosis'}</th><th>${TPN ? 'Total Vol. / BUD' : 'Pelarut / BUD'}</th>${TPN ? '<th>Qty<br>(kolf)</th>' : ''}<th>Diserahkan<br>(Farmasi)</th><th>Diterima<br>(Perawat)</th><th>Ket.</th></tr>
       ${g.rows.map((r,j) => `
       <tr>
         <td class="c">${j+1}</td>
         ${TPN ? `<td><span class="badge">TPN</span>${(Array.isArray(r.komposisi)?r.komposisi:[]).map(k => `<div><span class="obat">${esc(k.nama)}</span> : ${esc(k.volume)}</div>`).join('')}</td>
-        <td class="small">${totalVolumeTpn(r.komposisi) ? 'Total: '+esc(totalVolumeTpn(r.komposisi)) : ''}${computeBud(r) ? '<br>BUD: '+esc(computeBud(r)) : ''}</td>`
+        <td class="small">${totalVolumeTpn(r.komposisi) ? 'Total: '+esc(totalVolumeTpn(r.komposisi)) : ''}${computeBud(r) ? '<br>BUD: '+esc(computeBud(r)) : ''}</td>
+        <td class="c"><b>${qtyTpn(r)}</b></td>`
         : `<td>${r.hari_ke ? `<span class="badge">H-${esc(r.hari_ke)}</span>` : ''}<span class="obat">${esc(obatDosisText(r))}</span></td>
         <td class="small">${esc(r.pelarut||'')}${computeBud(r) ? '<br>BUD: '+esc(computeBud(r)) : ''}</td>`}
         <td class="box">${BOX}</td>
@@ -185,7 +187,7 @@ function bangunDokumen(allRows, key, judulSumber, jenis){
     <h1 class="judul">BUKTI SERAH TERIMA SEDIAAN ${TPN ? 'TPN' : 'KEMOTERAPI'}</h1>
     <table class="meta">
       <tr><td class="k">Tanggal</td><td>: ${esc(fmtLong(key))}</td><td class="k">Jumlah pasien</td><td>: ${totalPasien}</td></tr>
-      <tr><td class="k">Dasar data</td><td>: ${esc(judulSumber)}</td><td class="k">${TPN ? 'Jumlah etiket' : 'Jumlah regimen'}</td><td>: ${totalReg}</td></tr>
+      <tr><td class="k">Dasar data</td><td>: ${esc(judulSumber)}</td><td class="k">${TPN ? 'Jumlah etiket / kolf' : 'Jumlah regimen'}</td><td>: ${TPN ? totalReg + ' etiket / ' + rows.reduce((a,r)=>a+qtyTpn(r),0) + ' kolf' : totalReg}</td></tr>
     </table>
     ${tabel}
     <table class="ttd">

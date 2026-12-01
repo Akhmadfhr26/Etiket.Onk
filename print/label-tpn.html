@@ -29,7 +29,7 @@
   .fit-content { display: flex; flex-direction: column; justify-content: flex-start; width: 100%; transform-origin: top left; }
 
   .pasien-block { margin-bottom: 0.4mm; flex-shrink: 0; padding-bottom: 0.4mm; border-bottom: 0.4mm solid #000; position: relative; }
-  .pasien-row { font-size: 11pt; font-weight: 900; line-height: 1.1; color: #000; overflow-wrap: break-word; word-break: break-word; padding-right: 7mm; }
+  .pasien-row { font-size: 11pt; font-weight: 900; line-height: 1.1; color: #000; overflow-wrap: break-word; word-break: break-word; padding-right: 10mm; }
   .lokasi-row { font-size: 8pt; font-weight: 800; line-height: 1.15; color: #000; overflow-wrap: break-word; word-break: break-word; margin-top: 0.2mm; }
   .tpn-badge { position: absolute; top: -0.9mm; right: -0.8mm; background: #000; color: #fff; font-size: 6.6pt; font-weight: 900; letter-spacing: .03em; padding: 0.3mm 1.3mm; border-radius: 1mm; }
 
@@ -144,16 +144,23 @@ function autofitLabels(minScale){
 
   if (!rows.length) { document.getElementById('labelsRoot').innerHTML = '<p style="font-family:Arial;padding:20px;">Tidak ada data untuk ditampilkan.</p>'; return; }
 
-  document.title = rows.length === 1 ? ('Etiket_TPN_' + (rows[0].id||'label')) : ('Etiket_TPN_Batch_' + rows.length + 'label');
 
-  document.getElementById('labelsRoot').innerHTML = rows.map(d => {
+  // 1 entri dengan qty N dicetak N lembar label (1 label per kolf), diberi penanda "1/N".
+  const expanded = [];
+  rows.forEach(d => {
+    const q = Math.max(1, parseInt(d.qty, 10) || 1);
+    for (let i = 1; i <= q; i++) expanded.push({ d, i, q });
+  });
+  document.title = expanded.length === 1 ? ('Etiket_TPN_' + (rows[0].id||'label')) : ('Etiket_TPN_Batch_' + expanded.length + 'label');
+
+  document.getElementById('labelsRoot').innerHTML = expanded.map(({ d, i, q }) => {
     const komposisi = Array.isArray(d.komposisi) ? d.komposisi : [];
     const totalVol = computeTotalVolumeTpn(komposisi);
     return `
     <div class="label">
       <div class="fit-content">
         <div class="pasien-block">
-          <span class="tpn-badge">TPN</span>
+          <span class="tpn-badge">TPN${q > 1 ? ' ' + i + '/' + q : ''}</span>
           <div class="pasien-row">${esc(d.nama_pasien)} / ${esc(d.no_rm)} / ${esc(fmtDate(d.tanggal_lahir))}</div>
           ${d.lokasi ? `<div class="lokasi-row">${esc(d.lokasi)}</div>` : ''}
         </div>
