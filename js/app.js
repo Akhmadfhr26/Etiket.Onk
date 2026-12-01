@@ -1699,6 +1699,7 @@ function renderTpnDashboard(content) {
   content.innerHTML = `
     <div class="stat-row">
       <div class="stat-box"><div class="num">${rows.length}</div><div class="lab">Total Etiket TPN</div></div>
+      <div class="stat-box"><div class="num">${rows.reduce((a, r) => a + (parseInt(r.qty, 10) || 1), 0)}</div><div class="lab">Total Kolf</div></div>
       <div class="stat-box"><div class="num">${Array.from(new Set(rows.map(r=>r.no_rm).filter(Boolean))).length}</div><div class="lab">Total Pasien TPN</div></div>
     </div>
     <div class="card">
@@ -1721,6 +1722,7 @@ function renderTpnDashboard(content) {
               <th class="checkbox-cell"><input type="checkbox" onclick="toggleAllRowsTpn(this)"></th>
               <th>Pasien / No RM</th>
               <th>Komposisi</th>
+              <th>Qty</th>
               <th>Tanggal Dibuat</th>
               <th>BUD (EXP)</th>
               <th>Petugas</th>
@@ -1758,7 +1760,7 @@ function renderTpnRows() {
   });
   const tbody = document.getElementById('tpnTbody');
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;padding:24px;">Tidak ada data.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="muted" style="text-align:center;padding:24px;">Tidak ada data.</td></tr>`;
     return;
   }
   tbody.innerHTML = rows.map(r => `
@@ -1766,6 +1768,7 @@ function renderTpnRows() {
       <td class="checkbox-cell"><input type="checkbox" class="row-check-tpn" value="${r.id}" data-norm="${escapeHtml(r.no_rm)}"></td>
       <td><b>${escapeHtml(r.nama_pasien)}</b><br><span class="muted rm-code">${escapeHtml(r.no_rm)}</span></td>
       <td>${escapeHtml(komposisiRingkas(r))}</td>
+      <td><b>${parseInt(r.qty, 10) || 1}</b> kolf</td>
       <td>${fmtDateTime(r.tanggal_dibuat)}</td>
       <td>${computeBud(r)}</td>
       <td>${escapeHtml(r.petugas || '')}</td>
@@ -1824,6 +1827,7 @@ function editTpn(id) {
     lokasi: row.lokasi,
     tanggalMulai: row.tanggal_dibuat ? new Date(row.tanggal_dibuat).toISOString().slice(0,16) : '',
     budDurasi: row.bud_durasi_jam || 24,
+    qty: row.qty || 1,
     komposisi: Array.isArray(row.komposisi) ? row.komposisi : []
   };
   navigate('tpn_entri');
@@ -1871,6 +1875,10 @@ function renderTpnEntri(content) {
           <label>BUD Durasi (jam)</label>
           <input type="number" id="t_budDurasi" value="24" step="0.5">
         </div>
+        <div>
+          <label>Jumlah (kolf) *</label>
+          <input type="number" id="t_qty" value="1" min="1" step="1" placeholder="1">
+        </div>
       </div>
     </div>
 
@@ -1897,6 +1905,7 @@ function renderTpnEntri(content) {
     document.getElementById('t_lokasi').value = prefill.lokasi || '';
     document.getElementById('t_tanggalMulai').value = prefill.tanggalMulai || defaultTanggalMulaiTpn();
     document.getElementById('t_budDurasi').value = prefill.budDurasi || 24;
+    document.getElementById('t_qty').value = prefill.qty || 1;
     (prefill.komposisi || []).forEach(k => tambahKomposisiItem(k));
     if (!prefill.komposisi || !prefill.komposisi.length) tambahKomposisiItem();
   } else {
@@ -1965,9 +1974,15 @@ async function simpanTpnEntri() {
   const lokasi = document.getElementById('t_lokasi').value.trim();
   const tanggalMulai = document.getElementById('t_tanggalMulai').value;
   const budDurasi = parseFloat(document.getElementById('t_budDurasi').value) || 24;
+  const qty = parseInt(document.getElementById('t_qty').value, 10);
 
   if (!noRM || !namaPasien || !tanggalMulai) {
     toast(msgBox, 'err', 'No RM, Nama Pasien, dan Tanggal & Jam Dibuat wajib diisi.');
+    return;
+  }
+
+  if (!qty || qty < 1) {
+    toast(msgBox, 'err', 'Jumlah (kolf) minimal 1.');
     return;
   }
 
@@ -1993,7 +2008,7 @@ async function simpanTpnEntri() {
   const editId = document.getElementById('tpnKomposisiContainer').dataset.editId;
   const payload = {
     nama_pasien: namaPasien, no_rm: noRM, tanggal_lahir: tanggalLahir, lokasi,
-    komposisi, bud_durasi_jam: budDurasi,
+    komposisi, bud_durasi_jam: budDurasi, qty,
     tanggal_dibuat: isoLocalFromInput(tanggalMulai),
     batch_id: editId || ('tpn-b-' + Date.now())
   };
@@ -2085,6 +2100,7 @@ function gunakanPasienTpn(noRM) {
     lokasi: last.lokasi,
     tanggalMulai: defaultTanggalMulaiTpn(),
     budDurasi: last.bud_durasi_jam || 24,
+    qty: last.qty || 1,
     komposisi: Array.isArray(last.komposisi) ? last.komposisi : []
   };
   navigate('tpn_entri');
