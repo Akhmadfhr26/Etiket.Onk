@@ -799,6 +799,37 @@ function expandEtiketRowToItems(row) {
   }];
 }
 
+/* Resep ulang ("Gunakan" dari Daftar Pasien & pilih riwayat kunjungan): baris etiket yang isinya
+   SAMA persis dan hanya beda hari_ke (mis. H-1, H-2, H-3) digabung kembali jadi SATU item
+   dengan Hari Ke- "1-3", seperti saat pertama kali diinput.
+   Hanya mengubah tampilan form. Data di database tetap 1 baris per hari, jadi serah terima
+   dan cetak label harian tidak berubah. */
+function expandEtiketRowsGrouped(rows) {
+  const sig = r => JSON.stringify([
+    r.nama_obat, r.dosis_mg, r.obat_dosis, r.ambil, r.sediaan, r.total_volume_ml,
+    r.nama_pelarut, r.volume_pelarut_ml, r.cara_pemberian, r.pelarut, r.bud_durasi_jam,
+    r.detail_obat || null
+  ]);
+  const groups = [];
+  const bySig = new Map();
+  rows.forEach(r => {
+    const k = sig(r);
+    if (!bySig.has(k)) { const g = { rep: r, hari: [] }; bySig.set(k, g); groups.push(g); }
+    const g = bySig.get(k);
+    const h = parseInt(r.hari_ke, 10);
+    if (!isNaN(h)) g.hari.push(h);
+    if (!isNaN(h) && (isNaN(parseInt(g.rep.hari_ke, 10)) || h < parseInt(g.rep.hari_ke, 10))) g.rep = r;
+  });
+  const out = [];
+  groups.forEach(g => {
+    const hariUnik = Array.from(new Set(g.hari)).sort((a, b) => a - b);
+    const items = expandEtiketRowToItems(g.rep);
+    if (hariUnik.length > 1) items.forEach(it => { it.hariKe = formatHariKe(hariUnik); });
+    out.push(...items);
+  });
+  return out;
+}
+
 function editEtiket(id) {
   const row = CACHE.etiket.find(r => r.id === id);
   if (!row) return;
@@ -1028,9 +1059,7 @@ function terapkanRiwayat(idx) {
   const batch = getBatchesForPasien(noRM)[parseInt(idx, 10)];
   if (!batch) return;
   document.getElementById('regimenContainer').innerHTML = '';
-  batch.items.forEach(r => {
-    expandEtiketRowToItems(r).forEach(it => tambahRegimenItem(it));
-  });
+  expandEtiketRowsGrouped(batch.items).forEach(it => tambahRegimenItem(it));
 }
 
 function itemTemplate(uid) {
@@ -1626,7 +1655,7 @@ function gunakanPasien(noRM) {
     noRM: p.no_rm, namaPasien: p.nama_pasien, tanggalLahir: toISODateInput(p.tanggal_lahir),
     lokasi: last ? last.items[0].lokasi : '',
     tanggalMulai: defaultTanggalMulai(),
-    items: last ? last.items.flatMap(r => expandEtiketRowToItems(r)) : []
+    items: last ? expandEtiketRowsGrouped(last.items) : []
   };
   navigate('entri');
 }
