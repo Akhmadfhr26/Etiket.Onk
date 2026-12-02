@@ -101,6 +101,20 @@ function autofitLabels(minScale){
   const { data: rows, error } = await query;
   if (error) { document.getElementById('sheetRoot').innerHTML = '<div class="empty-note">Gagal memuat data: '+esc(error.message)+'</div>'; return; }
 
+  // Urutan cetak: semua etiket Hari ke-1 dulu, lalu semua Hari ke-2, dst.
+  // Dalam hari yang sama: per pasien (A-Z), lalu urutan input asli (created_at / nomor id).
+  rows.sort((a, b) => {
+    const ha = parseInt(a.hari_ke, 10) || 0, hb = parseInt(b.hari_ke, 10) || 0;
+    if (ha !== hb) return ha - hb;
+    const na = String(a.nama_pasien || '').localeCompare(String(b.nama_pasien || ''), 'id');
+    if (na) return na;
+    const ra = String(a.no_rm || '').localeCompare(String(b.no_rm || ''));
+    if (ra) return ra;
+    const ta = new Date(a.created_at).getTime(), tb = new Date(b.created_at).getTime();
+    if (!isNaN(ta) && !isNaN(tb) && ta !== tb) return ta - tb;
+    return String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
+  });
+
   // Dedup: 1 label per No RM + Hari Ke + tanggal (tanpa memandang obat)
   const seen = {};
   const labels = [];
