@@ -1,5 +1,11 @@
 /* ============================================================
    SERAH TERIMA ONLINE (KEMO) — SISI FARMASI
+   Cara kerja (sama seperti Bukti Serah Terima cetak: per TANGGAL):
+     1. Menu "Serah Terima Online" otomatis berisi semua etiket kemo pada tanggal
+        yang dipilih, dikelompokkan per pasien.
+     2. Link untuk perawat = 1 dokumen per tanggal (tetap, bisa dibagikan lebih awal).
+     3. Perawat BARU melihat sediaan setelah petugas Farmasi klik "Serahkan"
+        (per sediaan, per pasien, atau semua). Lalu perawat mencentang Diterima.
    Dimuat SETELAH js/app.js. Memakai helper global dari app.js:
    CACHE, CURRENT_ROUTE, PAGES, escapeHtml, fmtDate, fmtDateTime,
    localDateKey, addDaysKey, navigate.
@@ -52,276 +58,222 @@ function stPesanSkema(err) {
 }
 
 /* ============================================================
-   1) DAFTARKAN: pratinjau -> periksa -> "Fix & Buat Link"
+   1) MENU "SERAH TERIMA ONLINE": per tanggal, otomatis terisi dari etiket kemo
    ============================================================ */
-let ST_DRAFT = null; // { tanggal, items:[snapshot...] }
+let ST_TGL = null;     // tanggal yang sedang dibuka (yyyy-mm-dd)
+let ST_SIBUK = false;  // mencegah klik ganda
+let ST_VIEW = null;    // { dok, entries } hasil muat terakhir
 
-function daftarkanSerahTerimaOnline(idsLangsung) {
-  // idsLangsung: dipakai tampilan "Daftar Etiket per pasien" (js/daftar-pasien.js);
-  // bila kosong, pakai centang tampilan lama (window._sel.kemo).
-  const terpilih = Array.isArray(idsLangsung) && idsLangsung.length ? idsLangsung : Array.from(window._sel.kemo);
-  let rows, sumber;
-  if (terpilih.length) {
-    const set = new Set(terpilih.map(String));
-    rows = CACHE.etiket.filter(r => set.has(String(r.id)));
-    sumber = rows.length + ' etiket yang dicentang';
-  } else {
-    const d = window._dash || {};
-    const today = localDateKey(new Date());
-    const key = d.range === 'tomorrow' ? addDaysKey(today, 1) : (d.range === 'date' && d.date ? d.date : today);
-    rows = CACHE.etiket.filter(r => localDateKey(r.tanggal_dibuat) === key);
-    sumber = 'semua etiket tanggal ' + stFmtTglPanjang(key);
-  }
-  if (!rows.length) { alert('Tidak ada etiket kemo untuk didaftarkan. Centang etiket dulu atau pilih tanggal yang ada etiketnya.'); return; }
-
-  rows = rows.slice().sort((a, b) =>
-    String(a.lokasi || '').localeCompare(String(b.lokasi || ''), 'id') ||
-    String(a.nama_pasien || '').localeCompare(String(b.nama_pasien || ''), 'id') ||
-    (new Date(a.tanggal_dibuat) - new Date(b.tanggal_dibuat)) || ((a.hari_ke || 0) - (b.hari_ke || 0)));
-
-  // tanggal dokumen = tanggal etiket yang paling banyak
-  const hit = {}; rows.forEach(r => { const k = localDateKey(r.tanggal_dibuat); hit[k] = (hit[k] || 0) + 1; });
-  const tanggal = Object.keys(hit).sort((a, b) => hit[b] - hit[a])[0] || localDateKey(new Date());
-
-  ST_DRAFT = {
-    tanggal, sumber,
-    items: rows.map(r => ({
-      etiket_id: String(r.id), pasien: r.nama_pasien || '', no_rm: r.no_rm || '', ruang: r.lokasi || '',
-      obat: stObatDosis(r), hari_ke: r.hari_ke ? String(r.hari_ke) : '', pelarut: r.pelarut || '', bud: stBud(r)
-    }))
+function stSnapshot(r) {
+  return {
+    etiket_id: String(r.id), pasien: r.nama_pasien || '', no_rm: r.no_rm || '', ruang: r.lokasi || '',
+    obat: stObatDosis(r), hari_ke: r.hari_ke ? String(r.hari_ke) : '', pelarut: r.pelarut || '', bud: stBud(r)
   };
-  stGambarModal();
+}
+function stTanggalDefault() {
+  const d = window._dash || {};
+  const today = localDateKey(new Date());
+  return d.range === 'tomorrow' ? addDaysKey(today, 1) : (d.range === 'date' && d.date ? d.date : today);
 }
 
-function stModalEl() {
-  let el = document.getElementById('stModal');
-  if (!el) { el = document.createElement('div'); el.id = 'stModal'; el.className = 'st-overlay'; document.body.appendChild(el); }
-  return el;
+/* Pintasan dari Daftar Etiket: buka menu Serah Terima Online pada tanggal etiket yang dicentang
+   (atau tanggal yang sedang dipilih di Daftar Etiket). Tidak ada lagi "pilih etiket dulu". */
+function daftarkanSerahTerimaOnline(ids) {
+  let key = null;
+  if (Array.isArray(ids) && ids.length) {
+    const set = new Set(ids.map(String)), hit = {};
+    CACHE.etiket.filter(r => set.has(String(r.id))).forEach(r => { const k = localDateKey(r.tanggal_dibuat); hit[k] = (hit[k] || 0) + 1; });
+    key = Object.keys(hit).sort((a, b) => hit[b] - hit[a])[0] || null;
+  }
+  ST_TGL = key || stTanggalDefault();
+  navigate('serah_terima');
 }
-function stTutupModal() { const el = document.getElementById('stModal'); if (el) el.remove(); ST_DRAFT = null; }
-
-function stKelompokDraft() {
-  const map = new Map();
-  ST_DRAFT.items.forEach(it => {
-    const k = it.no_rm || it.pasien || '-';
-    if (!map.has(k)) map.set(k, { pasien: it.pasien, no_rm: it.no_rm, ruang: it.ruang, items: [] });
-    map.get(k).items.push(it);
-  });
-  return Array.from(map.values());
-}
-
-function stGambarModal(pesan) {
-  const el = stModalEl();
-  const grup = stKelompokDraft();
-  const n = ST_DRAFT.items.length;
-  el.innerHTML = `
-    <div class="st-modal">
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
-        <h2 style="margin:0;flex:1;font-size:16px;">Periksa sebelum didaftarkan ke Serah Terima Online</h2>
-        <button class="btn ghost small" onclick="stTutupModal()">✕ Tutup</button>
-      </div>
-      <div class="muted" style="margin-bottom:10px;">Sumber: ${escapeHtml(ST_DRAFT.sumber)} · Tanggal dokumen: <b>${escapeHtml(stFmtTglPanjang(ST_DRAFT.tanggal))}</b></div>
-      ${pesan ? `<div class="msg err">${pesan}</div>` : ''}
-      <div class="st-scroll">
-        ${n ? grup.map((g, gi) => `
-          <div class="st-pasien">
-            <div class="st-ph"><b>${gi + 1}. ${escapeHtml(g.pasien)}</b>
-              <span class="muted"> · RM ${escapeHtml(g.no_rm || '-')}${g.ruang ? ' · ' + escapeHtml(g.ruang) : ''}</span>
-              <span class="spacer"></span>
-              <button class="btn danger small" onclick="stHapusPasien(${gi})" title="Keluarkan pasien ini (mis. batal kemo)">✕ Keluarkan pasien</button></div>
-            ${g.items.map(it => `<div class="st-item">
-              <span>${it.hari_ke ? `<span class="badge">H-${escapeHtml(it.hari_ke)}</span> ` : ''}<b>${escapeHtml(it.obat)}</b>
-                <span class="muted">${it.pelarut ? ' · ' + escapeHtml(it.pelarut) : ''}${it.bud ? ' · BUD ' + escapeHtml(it.bud) : ''}</span></span>
-              <button class="st-x" onclick="stHapusItem('${escapeHtml(it.etiket_id)}')" title="Keluarkan item ini">✕</button></div>`).join('')}
-          </div>`).join('') : '<div class="muted" style="padding:20px;text-align:center;">Semua item dikeluarkan. Tutup jendela ini untuk membatalkan.</div>'}
-      </div>
-      <div class="st-foot">
-        <span class="muted">${grup.length} pasien · ${n} item. Data ini menjadi <b>snapshot</b>; perubahan etiket setelahnya tidak ikut berubah.</span>
-        <span class="spacer"></span>
-        <button class="btn ghost" onclick="stTutupModal()">Batal</button>
-        <button class="btn" id="stBtnFix" onclick="stFixBuat()" ${n ? '' : 'disabled'}>✅ Fix &amp; Buat Link</button>
-      </div>
-    </div>`;
-}
-
-function stHapusPasien(gi) {
-  const g = stKelompokDraft()[gi]; if (!g) return;
-  if (!confirm('Keluarkan ' + g.pasien + ' dari daftar serah terima online?\n(Hanya dari dokumen ini; data etiket tidak dihapus.)')) return;
-  const ids = new Set(g.items.map(i => i.etiket_id));
-  ST_DRAFT.items = ST_DRAFT.items.filter(i => !ids.has(i.etiket_id));
-  stGambarModal();
-}
-function stHapusItem(id) {
-  ST_DRAFT.items = ST_DRAFT.items.filter(i => i.etiket_id !== id);
-  stGambarModal();
-}
-
-async function stFixBuat() {
-  if (!ST_DRAFT || !ST_DRAFT.items.length) return;
-  const btn = document.getElementById('stBtnFix'); if (btn) { btn.disabled = true; btn.textContent = 'Membuat…'; }
-  const kedaluwarsa = new Date(Date.now() + ST_BERLAKU_JAM * 3600000).toISOString();
-  const { data, error } = await supabase.rpc('buat_serah_terima', {
-    p_tanggal: ST_DRAFT.tanggal, p_items: ST_DRAFT.items, p_kedaluwarsa: kedaluwarsa, p_catatan: null
-  });
-  if (error || !data || !data.token) { stGambarModal(stPesanSkema(error || 'Tidak ada respons')); return; }
-  stTampilHasil(data.token, data.jumlah, ST_DRAFT.tanggal, kedaluwarsa);
-}
-
-function stTampilHasil(token, jumlah, tanggal, kedaluwarsa) {
-  const link = stLink(token);
-  stModalEl().innerHTML = `
-    <div class="st-modal">
-      <h2 style="margin:0 0 6px;font-size:16px;">✅ Dokumen serah terima online dibuat</h2>
-      <div class="muted" style="margin-bottom:10px;">${jumlah} item · ${escapeHtml(stFmtTglPanjang(tanggal))}. Kirim link ini ke perawat. Perawat <b>tidak perlu login</b>; cukup mengisi nama lalu mencentang Diterima.</div>
-      <input class="st-linkbox" id="stLinkBox" type="text" readonly value="${escapeHtml(link)}" onfocus="this.select()">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
-        <button class="btn" onclick="stSalin(document.getElementById('stLinkBox').value, this)">📋 Salin Link</button>
-        <a class="btn" style="text-decoration:none;" target="_blank" rel="noopener" href="${escapeHtml(stWaUrl(token, tanggal))}">💬 Kirim lewat WhatsApp</a>
-        <span class="spacer"></span>
-        <button class="btn ghost" onclick="stTutupModal(); navigate('serah_terima')">Buka menu Serah Terima</button>
-      </div>
-      <div class="muted" style="margin-top:12px;">Link berlaku sampai ${escapeHtml(fmtDateTime(kedaluwarsa))}. Siapa pun yang memegang link dapat melihat daftar ini, jadi kirim hanya ke perawat yang bertugas.</div>
-    </div>`;
-  ST_DRAFT = null;
-}
-
-/* ============================================================
-   2) MENU "SERAH TERIMA": daftar dokumen + detail
-   ============================================================ */
-window._stDetail = window._stDetail || null; // id dokumen yang sedang dibuka
 
 function renderSerahTerima(content) {
-  window._stDetail = null; // membuka menu selalu mulai dari daftar
+  if (!ST_TGL) ST_TGL = stTanggalDefault();
   content.innerHTML = '<div id="stBody"><p class="muted">Memuat...</p></div>';
   return stMuat();
 }
-PAGES.serah_terima = { title: 'Serah Terima Online', sub: 'Dokumen serah terima kemo ke perawat (link tanpa login)', render: renderSerahTerima };
+PAGES.serah_terima = { title: 'Serah Terima Online', sub: 'Serahkan sediaan kemo ke perawat lewat link (tanpa login)', render: renderSerahTerima };
+
+function stGantiTgl(v) { if (!v) return; ST_TGL = v; stMuat(); }
+function stTglHariIni(n) { ST_TGL = addDaysKey(localDateKey(new Date()), n); stMuat(); }
 
 function stPill(d) {
   const lewat = d.status === 'aktif' && d.kedaluwarsa_at && new Date(d.kedaluwarsa_at) < new Date();
-  if (lewat) return '<span class="pill off">Kedaluwarsa</span>';
-  return { aktif: '<span class="pill warn">Aktif</span>', selesai: '<span class="pill ok">Selesai</span>', dibatalkan: '<span class="pill off">Dibatalkan</span>' }[d.status] || '';
+  if (lewat) return '<span class="pill off">Link kedaluwarsa</span>';
+  return { aktif: '<span class="pill warn">Aktif</span>', selesai: '<span class="pill ok">Ditutup</span>', dibatalkan: '<span class="pill off">Dibatalkan</span>' }[d.status] || '';
 }
+function stJam(d) { const x = new Date(d); return isNaN(x) ? '' : x.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }); }
 
 async function stMuat() {
   const body = document.getElementById('stBody'); if (!body) return;
-  if (window._stDetail) return stMuatDetail(body);
+  const tgl = ST_TGL;
 
-  const { data, error } = await supabase.from('serah_terima_dokumen')
-    .select('*, serah_terima_item(diterima_at)').order('dibuat_at', { ascending: false }).limit(60);
-  if (error) { body.innerHTML = `<div class="msg warn">${stPesanSkema(error)}</div>`; return; }
-  const list = data || [];
-  body.innerHTML = `
-    <div class="card">
-      <div class="filter-line"><h2 style="margin:0;">Dokumen serah terima</h2><span class="spacer"></span>
-        <button class="btn ghost small" onclick="stMuat()">↻ Muat ulang</button></div>
-      ${list.length ? `<div style="overflow-x:auto;"><table class="data-grid">
-        <thead><tr><th>Tanggal</th><th>Dibuat</th><th>Progres</th><th>Status</th><th></th></tr></thead>
-        <tbody>${list.map(d => {
-          const it = d.serah_terima_item || [], ok = it.filter(x => x.diterima_at).length;
-          return `<tr>
-            <td><b>${escapeHtml(fmtDate(d.tanggal))}</b></td>
-            <td>${escapeHtml(fmtDateTime(d.dibuat_at))}<br><span class="muted">${escapeHtml(d.dibuat_oleh || '')}</span></td>
-            <td>${ok} / ${it.length} diterima</td>
-            <td>${stPill(d)}</td>
-            <td style="text-align:right;"><button class="btn small" onclick="stBuka('${d.id}')">Detail</button></td></tr>`;
-        }).join('')}</tbody></table></div>`
-        : `<div style="padding:18px 4px;">
-          <p style="margin:0 0 6px;"><b>Belum ada dokumen serah terima online.</b></p>
-          <p class="muted" style="margin:0 0 12px;">Dokumen dibuat dari <b>Daftar Etiket</b> (tab Etiket Kemo): centang etiket yang jadi diserahkan, lalu klik <b>📲 Daftarkan ke Serah Terima Online</b>. Setelah dibuat, dokumennya muncul di halaman ini.</p>
-          <button class="btn" onclick="navigate('dashboard')">Buka Daftar Etiket →</button></div>`}
-    </div>`;
+  // etiket terbaru (agar pasien yang baru diinput langsung muncul)
+  try {
+    const er = await supabase.from('etiket').select('*').order('created_at', { ascending: false });
+    if (!er.error && er.data) CACHE.etiket = er.data;
+  } catch (_) { /* pakai cache */ }
+
+  const dr = await supabase.from('serah_terima_dokumen').select('*, serah_terima_item(*)')
+    .eq('tanggal', tgl).neq('status', 'dibatalkan').order('dibuat_at', { ascending: false }).limit(1);
+  if (!document.getElementById('stBody') || tgl !== ST_TGL) return; // pindah halaman/tanggal saat menunggu
+  if (dr.error) { body.innerHTML = `<div class="msg warn">${stPesanSkema(dr.error)}</div>`; return; }
+  const dok = (dr.data && dr.data[0]) || null;
+  const items = dok ? (dok.serah_terima_item || []).slice().sort((a, b) => (a.urutan || 0) - (b.urutan || 0)) : [];
+  const byEtiket = new Map(items.map(i => [String(i.etiket_id), i]));
+
+  const rows = CACHE.etiket.filter(r => localDateKey(r.tanggal_dibuat) === tgl).sort((a, b) =>
+    String(a.lokasi || '').localeCompare(String(b.lokasi || ''), 'id') ||
+    String(a.nama_pasien || '').localeCompare(String(b.nama_pasien || ''), 'id') ||
+    (new Date(a.tanggal_dibuat) - new Date(b.tanggal_dibuat)) || ((a.hari_ke || 0) - (b.hari_ke || 0)));
+  const entries = rows.map(r => ({ id: String(r.id), s: stSnapshot(r), item: byEtiket.get(String(r.id)) || null }));
+  // item yang sudah diserahkan tetapi etiketnya sudah dihapus/diubah tanggalnya: tetap tampil
+  const dikenal = new Set(entries.map(e => e.id));
+  items.forEach(i => { if (!dikenal.has(String(i.etiket_id))) entries.push({ id: String(i.etiket_id), s: Object.assign({ etiket_id: i.etiket_id }, i.snapshot || {}), item: i }); });
+  ST_VIEW = { dok, entries };
+  stGambar(body);
 }
 
-function stBuka(id) { window._stDetail = id; stMuat(); }
-function stKembali() { window._stDetail = null; stMuat(); }
+function stGambar(body) {
+  const { dok, entries } = ST_VIEW;
+  const aktif = !dok || dok.status === 'aktif';
+  const ditutup = dok && dok.status === 'selesai';
+  const nSerah = entries.filter(e => e.item).length;
+  const nTerima = entries.filter(e => e.item && e.item.diterima_at).length;
+  const nBelum = entries.length - nSerah;
 
-async function stMuatDetail(body) {
-  const id = window._stDetail;
-  const [dr, ir] = await Promise.all([
-    supabase.from('serah_terima_dokumen').select('*').eq('id', id).maybeSingle(),
-    supabase.from('serah_terima_item').select('*').eq('dokumen_id', id).order('urutan', { ascending: true })
-  ]);
-  if (dr.error || ir.error || !dr.data) {
-    body.innerHTML = `<div class="msg warn">${dr.error || ir.error ? stPesanSkema(dr.error || ir.error) : 'Dokumen tidak ditemukan.'}</div><button class="btn ghost" onclick="stKembali()">← Kembali</button>`;
-    return;
-  }
-  const d = dr.data, items = ir.data || [];
-  const ok = items.filter(i => i.diterima_at).length, belum = items.length - ok;
-  const aktif = d.status === 'aktif';
+  const map = new Map();
+  entries.forEach(e => {
+    const k = e.s.no_rm || e.s.pasien || '-';
+    if (!map.has(k)) map.set(k, { pasien: e.s.pasien, no_rm: e.s.no_rm, ruang: e.s.ruang, list: [] });
+    map.get(k).list.push(e);
+  });
+  const grup = Array.from(map.values());
+
+  const linkHtml = dok ? `
+      <div class="muted" style="margin:10px 0 4px;">Link perawat (satu link untuk tanggal ini; perawat hanya melihat sediaan yang <b>sudah Anda serahkan</b>):</div>
+      <input class="st-linkbox" id="stLinkBox" type="text" readonly value="${escapeHtml(stLink(dok.token))}" onfocus="this.select()">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button class="btn small" onclick="stSalin(document.getElementById('stLinkBox').value, this)">📋 Salin Link</button>
+        <a class="btn small" style="text-decoration:none;" target="_blank" rel="noopener" href="${escapeHtml(stWaUrl(dok.token, dok.tanggal))}">💬 WhatsApp</a>
+        <span class="spacer" style="flex:1"></span>
+        ${ditutup ? `<button class="btn ghost small" onclick="stUbahStatus('${dok.id}','aktif')">Buka kembali</button>`
+                  : `<button class="btn ghost small" onclick="stUbahStatus('${dok.id}','selesai')">Tutup dokumen</button>`}
+        <button class="btn danger small" onclick="stUbahStatus('${dok.id}','dibatalkan')">Batalkan link</button>
+      </div>
+      <div class="muted" style="margin-top:6px;">Berlaku sampai ${dok.kedaluwarsa_at ? escapeHtml(fmtDateTime(dok.kedaluwarsa_at)) : 'tanpa batas'} · dibuat ${escapeHtml(fmtDateTime(dok.dibuat_at))} oleh ${escapeHtml(dok.dibuat_oleh || '-')}</div>`
+    : `<div class="muted" style="margin-top:10px;">Belum ada link untuk tanggal ini. Link otomatis dibuat saat Anda pertama kali klik <b>Serahkan</b>, atau buat sekarang agar bisa dibagikan lebih dulu (perawat akan melihat daftar kosong sampai ada yang diserahkan).</div>
+       <div style="margin-top:8px;"><button class="btn small" onclick="stSerahkan([])">🔗 Buat link perawat</button></div>`;
+
   body.innerHTML = `
     <div class="card">
       <div class="filter-line">
-        <button class="btn ghost small" onclick="stKembali()">← Kembali</button>
-        <h2 style="margin:0 0 0 6px;">${escapeHtml(stFmtTglPanjang(d.tanggal))}</h2>${stPill(d)}
+        <h2 style="margin:0;">Serah terima kemo</h2>
+        <input type="date" value="${escapeHtml(ST_TGL)}" onchange="stGantiTgl(this.value)">
+        <button class="btn ghost small" onclick="stTglHariIni(0)">Hari ini</button>
+        <button class="btn ghost small" onclick="stTglHariIni(1)">Besok</button>
+        ${dok ? stPill(dok) : ''}
         <span class="spacer"></span>
         <button class="btn ghost small" onclick="stMuat()">↻ Muat ulang</button>
       </div>
-      <div class="muted">Dibuat ${escapeHtml(fmtDateTime(d.dibuat_at))} oleh ${escapeHtml(d.dibuat_oleh || '-')}
-        ${d.kedaluwarsa_at ? ' · Link berlaku sampai ' + escapeHtml(fmtDateTime(d.kedaluwarsa_at)) : ''}</div>
-      <p style="margin:10px 0 6px;"><b>${ok} / ${items.length}</b> item diterima${belum ? ` · <span style="color:#9a5b00;font-weight:700;">${belum} belum diterima</span>` : ''}</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px;">
-        <button class="btn small" onclick="stSalin('${escapeHtml(stLink(d.token))}', this)">📋 Salin Link</button>
-        <a class="btn small" style="text-decoration:none;" target="_blank" rel="noopener" href="${escapeHtml(stWaUrl(d.token, d.tanggal))}">💬 WhatsApp</a>
-        ${aktif ? `<span class="spacer"></span>
-          <button class="btn ghost small" onclick="stUbahStatus('${d.id}','selesai')">Tutup dokumen</button>
-          <button class="btn danger small" onclick="stUbahStatus('${d.id}','dibatalkan')">Batalkan dokumen</button>` : ''}
-      </div>
-      <div style="overflow-x:auto;"><table class="data-grid">
-        <thead><tr><th>Pasien</th><th>Obat &amp; dosis</th><th>Pelarut / BUD</th><th>Penerima</th></tr></thead>
-        <tbody>${items.map(i => {
-          const s = i.snapshot || {};
-          return `<tr>
-            <td><b>${escapeHtml(s.pasien || '')}</b><br><span class="muted">RM ${escapeHtml(s.no_rm || '-')}${s.ruang ? ' · ' + escapeHtml(s.ruang) : ''}</span></td>
-            <td>${s.hari_ke ? `<span class="badge">H-${escapeHtml(s.hari_ke)}</span> ` : ''}${escapeHtml(s.obat || '')}</td>
-            <td>${escapeHtml(s.pelarut || '')}${s.bud ? '<br><span class="muted">BUD ' + escapeHtml(s.bud) + '</span>' : ''}</td>
-            <td>${i.diterima_at ? `<span class="pill ok">✓ ${escapeHtml(i.diterima_oleh || '')}</span><br><span class="muted">${escapeHtml(fmtDateTime(i.diterima_at))}</span>`
-                                : '<span class="pill warn">Belum diterima</span>'}</td></tr>`;
-        }).join('')}</tbody></table></div>
-    </div>`;
+      <div class="muted" style="margin-top:6px;">${escapeHtml(stFmtTglPanjang(ST_TGL))} · <b>${grup.length}</b> pasien · <b>${entries.length}</b> sediaan ·
+        <b>${nSerah}</b> diserahkan · <b>${nTerima}</b> diterima perawat${nBelum ? ` · <span style="color:#9a5b00;font-weight:700;">${nBelum} belum diserahkan</span>` : ''}</div>
+      ${ditutup ? '<div class="msg warn" style="margin-top:8px;">Dokumen tanggal ini sudah ditutup. Klik “Buka kembali” bila perlu menyerahkan lagi.</div>' : ''}
+      ${linkHtml}
+      ${aktif && nBelum ? `<div style="margin-top:12px;"><button class="btn" data-ids="${escapeHtml(entries.filter(e => !e.item).map(e => e.id).join(','))}" onclick="stSerahkanTombol(this)">📤 Serahkan semua yang belum (${nBelum})</button></div>` : ''}
+    </div>
+    ${grup.length ? grup.map((g, gi) => {
+      const sisa = g.list.filter(e => !e.item);
+      return `<div class="card">
+        <div class="filter-line">
+          <div><b>${gi + 1}. ${escapeHtml(g.pasien)}</b> <span class="muted">· RM ${escapeHtml(g.no_rm || '-')}${g.ruang ? ' · ' + escapeHtml(g.ruang) : ''}</span></div>
+          <span class="spacer"></span>
+          ${aktif && sisa.length ? `<button class="btn small" data-ids="${escapeHtml(sisa.map(e => e.id).join(','))}" onclick="stSerahkanTombol(this)">📤 Serahkan pasien ini (${sisa.length})</button>` : ''}
+        </div>
+        ${g.list.map(e => {
+          const it = e.item, s = e.s;
+          const status = !it ? '<span class="pill off">Belum diserahkan</span>'
+            : it.diterima_at ? `<span class="pill ok">✓ Diterima ${escapeHtml(it.diterima_oleh || '')}</span> <span class="muted">${escapeHtml(stJam(it.diterima_at))}</span>`
+            : `<span class="pill warn">Diserahkan ${escapeHtml(stJam(it.diserahkan_at))} · menunggu perawat</span>`;
+          const aksi = !it ? (aktif ? `<button class="btn small" data-ids="${escapeHtml(e.id)}" onclick="stSerahkanTombol(this)">Serahkan</button>` : '')
+            : (!it.diterima_at && aktif ? `<button class="btn ghost small" onclick="stTarik('${escapeHtml(it.id)}')" title="Tarik kembali (hanya selama belum diterima perawat)">↩ Tarik</button>` : '');
+          return `<div class="st-item"><span>${s.hari_ke ? `<span class="badge">H-${escapeHtml(s.hari_ke)}</span> ` : ''}<b>${escapeHtml(s.obat)}</b>
+              <span class="muted">${s.pelarut ? ' · ' + escapeHtml(s.pelarut) : ''}${s.bud ? ' · BUD ' + escapeHtml(s.bud) : ''}</span></span>
+              <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">${status}${aksi}</span></div>`;
+        }).join('')}
+      </div>`;
+    }).join('') : `<div class="card"><div class="muted" style="padding:14px 4px;">Tidak ada etiket kemo pada tanggal ini. Pilih tanggal lain di atas.</div></div>`}`;
+}
+
+function stSerahkanTombol(btn) { stSerahkan((btn.dataset.ids || '').split(',').filter(Boolean)); }
+
+async function stSerahkan(ids) {
+  if (ST_SIBUK || !ST_VIEW) return;
+  const set = new Set(ids.map(String));
+  const dipilih = ST_VIEW.entries.filter(e => set.has(e.id) && !e.item && CACHE.etiket.some(r => String(r.id) === e.id));
+  if (ids.length && !dipilih.length) { stMuat(); return; }
+  if (dipilih.length) {
+    const pasien = new Set(dipilih.map(e => e.s.no_rm || e.s.pasien)).size;
+    if (!confirm('Serahkan ' + dipilih.length + ' sediaan (' + pasien + ' pasien) ke perawat?\nSetelah diserahkan, sediaan langsung muncul di link perawat.')) return;
+  }
+  ST_SIBUK = true;
+  document.querySelectorAll('#stBody button').forEach(b => b.disabled = true);
+  const kedaluwarsa = new Date(Date.now() + ST_BERLAKU_JAM * 3600000).toISOString();
+  const { data, error } = await supabase.rpc('serahkan_serah_terima', {
+    p_tanggal: ST_TGL, p_items: dipilih.map(e => e.s), p_kedaluwarsa: kedaluwarsa
+  });
+  ST_SIBUK = false;
+  if (error || !data) { alert(String(stPesanSkema(error || 'Tidak ada respons')).replace(/<[^>]+>/g, '').replace(/&gt;/g, '>')); }
+  await stMuat();
+}
+
+async function stTarik(itemId) {
+  if (ST_SIBUK) return;
+  if (!confirm('Tarik kembali sediaan ini dari link perawat? (hanya bisa selama belum diterima)')) return;
+  ST_SIBUK = true;
+  const { error } = await supabase.from('serah_terima_item').delete().eq('id', itemId).is('diterima_at', null);
+  ST_SIBUK = false;
+  if (error) alert('Gagal: ' + error.message);
+  stMuat();
 }
 
 async function stUbahStatus(id, status) {
-  const teks = status === 'dibatalkan'
-    ? 'Batalkan dokumen ini? Link perawat tidak akan bisa dibuka lagi.'
-    : 'Tutup dokumen ini? Item yang belum diterima tidak bisa dicentang lagi oleh perawat.';
+  const teks = { dibatalkan: 'Batalkan link ini? Link perawat tidak akan bisa dibuka lagi (serahkan ulang akan membuat link baru).',
+                 selesai: 'Tutup dokumen ini? Perawat tidak bisa mencentang lagi dan Farmasi tidak bisa menyerahkan lagi sampai dibuka kembali.',
+                 aktif: 'Buka kembali dokumen ini?' }[status];
   if (!confirm(teks)) return;
-  const upd = { status }; if (status === 'selesai') upd.ditutup_at = new Date().toISOString();
-  const { error } = await supabase.from('serah_terima_dokumen').update(upd).eq('id', id).eq('status', 'aktif');
+  const upd = { status, ditutup_at: status === 'selesai' ? new Date().toISOString() : null };
+  const { error } = await supabase.from('serah_terima_dokumen').update(upd).eq('id', id);
   if (error) { alert('Gagal: ' + error.message); return; }
   stMuat();
 }
 
-// Segarkan otomatis tiap 20 detik selama menu ini terbuka (dan tidak ada jendela pratinjau)
+// Segarkan otomatis tiap 20 detik selama menu ini terbuka (status diterima dari perawat)
 setInterval(() => {
-  if (typeof CURRENT_ROUTE !== 'undefined' && CURRENT_ROUTE === 'serah_terima' && !document.hidden && !document.getElementById('stModal')) stMuat();
+  if (typeof CURRENT_ROUTE !== 'undefined' && CURRENT_ROUTE === 'serah_terima' && !document.hidden && !ST_SIBUK) stMuat();
 }, 20000);
 
 /* ============================================================
-   3) PASANG TOMBOL di Daftar Etiket (tanpa mengubah js/app.js)
-   Pola sama dengan js/sitostatika.js: membungkus fungsi asli, memanggil
-   yang asli dulu, lalu menambah tombol. Aman bila tombol sudah ada (tidak dobel).
+   2) PASANG TOMBOL PINTASAN di Daftar Etiket (tampilan lama; tanpa mengubah js/app.js)
+   Di tampilan per pasien, tombolnya dipasang langsung oleh js/daftar-pasien.js.
    ============================================================ */
 (function () {
-  function sudahAda(container) {
-    return !!container.querySelector('[data-st-online],[onclick*="daftarkanSerahTerimaOnline"]');
-  }
+  function sudahAda(container) { return !!container.querySelector('[data-st-online]'); }
   function buatTombol(kelas) {
     const b = document.createElement('button');
     b.className = kelas; b.setAttribute('data-st-online', '1');
-    b.textContent = '📲 Daftarkan ke Serah Terima Online';
-    b.title = 'Buat dokumen serah terima online + link untuk perawat (etiket yang dicentang, atau sesuai tanggal yang dipilih)';
-    b.onclick = () => window.daftarkanSerahTerimaOnline();
+    b.textContent = '📲 Serah Terima Online';
+    b.title = 'Buka Serah Terima Online untuk tanggal ini (otomatis berisi semua pasien kemo pada tanggal tersebut)';
+    b.onclick = () => window.daftarkanSerahTerimaOnline(Array.from(window._sel.kemo));
     return b;
   }
   function sisipkan(container, kelas) {
     if (!container || sudahAda(container)) return;
     const ref = Array.from(container.querySelectorAll('button')).find(b => /Bukti Serah Terima/i.test(b.textContent));
-    if (ref) ref.insertAdjacentElement('afterend', buatTombol(kelas));
-    else container.appendChild(buatTombol(kelas));
+    if (ref) ref.insertAdjacentElement('afterend', buatTombol(kelas)); else container.appendChild(buatTombol(kelas));
   }
-
-  // baris filter tanggal
   const filtersAsli = window.renderDashFilters;
   if (typeof filtersAsli === 'function') {
     window.renderDashFilters = function () {
@@ -333,8 +285,6 @@ setInterval(() => {
       } catch (e) { console.warn('serah terima online: tombol filter', e); }
     };
   }
-
-  // bar aksi (etiket yang dicentang)
   const selBarAsli = window.updateSelBar;
   if (typeof selBarAsli === 'function') {
     window.updateSelBar = function () {
@@ -347,65 +297,4 @@ setInterval(() => {
       } catch (e) { console.warn('serah terima online: tombol pilihan', e); }
     };
   }
-
-  // Bila dashboard sudah sempat tergambar, gambar ulang bagian yang diberi tombol.
-  try {
-    if (typeof CURRENT_ROUTE !== 'undefined' && CURRENT_ROUTE === 'dashboard' && document.getElementById('dashFilters')) {
-      window.renderDashFilters();
-      if (typeof syncSelectionUI === 'function') syncSelectionUI();
-    }
-  } catch (e) { console.warn('serah terima online: gambar ulang', e); }
-})();
-
-/* ============================================================
-   3) PASANG TOMBOL di Daftar Etiket (kemo) TANPA mengubah js/app.js
-   Memakai pola "kait" yang sama dengan js/sitostatika.js: fungsi asli
-   dipanggil dulu, baru tombol ditambahkan. Aman bila dipanggil berulang.
-   ============================================================ */
-(function () {
-  function buatTombol(kelas) {
-    const b = document.createElement('button');
-    b.className = kelas;
-    b.setAttribute('data-st-online', '1');
-    b.textContent = '📲 Daftarkan ke Serah Terima Online';
-    b.title = 'Buat dokumen serah terima online + link untuk perawat (etiket yang dicentang, atau sesuai tanggal yang dipilih)';
-    b.onclick = () => daftarkanSerahTerimaOnline();
-    return b;
-  }
-  function pasang(container, kelas) {
-    if (!container || container.querySelector('[data-st-online]')) return;
-    const ref = Array.from(container.querySelectorAll('button')).find(b => /Bukti Serah Terima/i.test(b.textContent));
-    const tombol = buatTombol(kelas);
-    if (ref) ref.insertAdjacentElement('afterend', tombol); else container.appendChild(tombol);
-  }
-  const kemo = () => window._dash && window._dash.jenis === 'kemo';
-
-  // bar filter tanggal
-  if (typeof window.renderDashFilters === 'function') {
-    const filtersAsli = window.renderDashFilters;
-    window.renderDashFilters = function () {
-      filtersAsli.apply(this, arguments);
-      try { if (kemo()) pasang(document.getElementById('dashFilters'), 'btn small'); }
-      catch (e) { console.warn('serah terima online: tombol filter', e); }
-    };
-  }
-  // bar aksi (etiket yang dicentang)
-  if (typeof window.updateSelBar === 'function') {
-    const selBarAsli = window.updateSelBar;
-    window.updateSelBar = function () {
-      selBarAsli.apply(this, arguments);
-      try {
-        const bar = document.getElementById('selBar');
-        if (!bar || bar.classList.contains('hidden') || !kemo()) return;
-        pasang(bar.querySelector('.sel-actions'), 'btn');
-      } catch (e) { console.warn('serah terima online: tombol pilihan', e); }
-    };
-  }
-  // bila Daftar Etiket sudah sempat tergambar sebelum file ini dimuat
-  try {
-    if (CURRENT_ROUTE === 'dashboard' && document.getElementById('dashFilters')) {
-      window.renderDashFilters();
-      if (typeof syncSelectionUI === 'function') syncSelectionUI();
-    }
-  } catch (e) { console.warn('serah terima online: gambar ulang', e); }
 })();

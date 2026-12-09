@@ -188,9 +188,10 @@ function gambar(){
   const aktif = DOK.status === 'aktif';
   $('tglLabel').textContent = fmtTgl(DOK.tanggal);
   $('barFill').style.width = (n ? Math.round(ok / n * 100) : 0) + '%';
-  $('progLabel').textContent = ok + ' dari ' + n + ' sediaan diterima';
+  $('progLabel').textContent = ok + ' dari ' + n + ' sediaan yang diserahkan sudah diterima';
   pesan('', '');
-  if (!aktif && ok === n) pesan('ok', '✓ Semua sediaan sudah diterima. Serah terima selesai.');
+  if (n === 0) pesan('warn', 'Belum ada sediaan yang diserahkan Farmasi. Halaman ini diperbarui otomatis; sediaan akan muncul setelah Farmasi menyerahkannya.');
+  else if (ok === n) pesan('ok', '✓ Semua sediaan yang sudah diserahkan telah diterima. Bila Farmasi menyerahkan sediaan lagi, daftar ini bertambah otomatis.');
   else if (!aktif) pesan('warn', 'Dokumen ini sudah ditutup oleh Farmasi. Sediaan yang belum diterima tidak dapat dicentang lagi.');
 
   $('bulkDok').innerHTML = (aktif && n - ok > 0)

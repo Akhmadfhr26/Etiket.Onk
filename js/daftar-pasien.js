@@ -243,7 +243,7 @@
         <button class="btn small" data-need data-act="print" data-k="identitas">🪪 Label Identitas</button>
         <button class="btn small" data-need data-act="print" data-k="serah">📄 Bukti Serah Terima</button>
         <button class="btn small" data-need data-act="print" data-k="formulir">🧾 Formulir Sitostatika</button>
-        <button class="btn small" data-need data-act="serah-online" title="Buat dokumen serah terima online + link untuk perawat (etiket yang dicentang)">📲 Daftarkan ke Serah Terima Online</button>
+        <button class="btn small" data-act="serah-online" title="Buka Serah Terima Online pada tanggal etiket (otomatis berisi semua pasien kemo hari itu; perawat baru melihat setelah Farmasi klik Serahkan)">📲 Serah Terima Online</button>
         <span class="grow"></span>
         ${printOn ? `<select id="pvTandai" data-need title="Ubah status cetak etiket terpilih secara manual">
           <option value="">Tandai…</option><option value="sudah">✔ Sudah dicetak</option><option value="belum">↺ Belum dicetak</option></select>` : ''}
@@ -348,7 +348,6 @@
       case 'print': cetak(el.dataset.k); break;
       case 'serah-online': {
         const ids = Array.from(PV.sel);
-        if (!ids.length) return;
         if (typeof daftarkanSerahTerimaOnline !== 'function') { alert('Modul Serah Terima Online belum termuat. Muat ulang halaman.'); return; }
         daftarkanSerahTerimaOnline(ids);
         break;

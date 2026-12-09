@@ -1,5 +1,7 @@
 -- ============================================================
 -- SERAH TERIMA ONLINE (khusus KEMO) — perawat menerima lewat link, tanpa login
+-- Alur: 1 dokumen/link per TANGGAL. Farmasi klik "Serahkan" -> baru item muncul di link
+-- perawat (kolom diserahkan_at). Skrip ini aman dijalankan ulang di atas versi lama.
 -- Jalankan di: Supabase Dashboard > SQL Editor > New query
 -- Aman dijalankan berulang kali (idempotent). Jalankan SETELAH schema.sql.
 --
@@ -36,6 +38,19 @@ create table if not exists serah_terima_item (
 );
 create index if not exists idx_st_item_dokumen on serah_terima_item (dokumen_id, urutan);
 create index if not exists idx_st_dok_dibuat   on serah_terima_dokumen (dibuat_at desc);
+
+-- 2b) PENYERAHAN oleh Farmasi: item baru terlihat perawat setelah diserahkan
+alter table serah_terima_item add column if not exists diserahkan_at   timestamptz;
+alter table serah_terima_item add column if not exists diserahkan_oleh text;
+-- dokumen versi lama: anggap semua item sudah diserahkan saat dokumen dibuat
+update serah_terima_item i set diserahkan_at = d.dibuat_at
+  from serah_terima_dokumen d where d.id = i.dokumen_id and i.diserahkan_at is null;
+alter table serah_terima_item alter column diserahkan_at set default now();
+do $$ begin
+  create unique index if not exists uq_st_item_etiket on serah_terima_item (dokumen_id, etiket_id) where etiket_id is not null;
+exception when others then
+  raise notice 'Index unik uq_st_item_etiket dilewati (ada data ganda): %', sqlerrm;
+end $$;
 
 -- 3) RLS: hanya authenticated; anon tanpa policy & tanpa hak tabel
 alter table serah_terima_dokumen enable row level security;
@@ -132,7 +147,7 @@ begin
                'bud',     i.snapshot ->> 'bud',
                'diterima_at', i.diterima_at, 'diterima_oleh', i.diterima_oleh)
              order by i.urutan)
-      from serah_terima_item i where i.dokumen_id = d.id), '[]'::jsonb)
+      from serah_terima_item i where i.dokumen_id = d.id and i.diserahkan_at is not null), '[]'::jsonb)
   );
 end;
 $$;
@@ -170,16 +185,70 @@ begin
 
   update serah_terima_item
      set diterima_at = now(), diterima_oleh = v_nama
-   where dokumen_id = d.id and id = any(p_item_ids) and diterima_at is null;
+   where dokumen_id = d.id and id = any(p_item_ids) and diterima_at is null and diserahkan_at is not null;
   get diagnostics v_n = row_count;
 
-  select count(*) into v_sisa from serah_terima_item where dokumen_id = d.id and diterima_at is null;
-  if v_sisa = 0 then
-    update serah_terima_dokumen set status = 'selesai', ditutup_at = now() where id = d.id;
+  -- dokumen TIDAK ditutup otomatis: Farmasi masih bisa menyerahkan sediaan lain hari itu
+  select count(*) into v_sisa from serah_terima_item
+   where dokumen_id = d.id and diterima_at is null and diserahkan_at is not null;
+
+  return jsonb_build_object('ok', true, 'diterima', v_n, 'sisa', v_sisa, 'status', d.status);
+end;
+$$;
+
+-- ============================================================
+-- 6b) FUNGSI FARMASI: SERAHKAN (ambil/buat dokumen tanggal itu + masukkan item)
+--     p_items boleh kosong (= hanya menyiapkan link). Item yang sudah ada dilewati.
+-- ============================================================
+create or replace function serahkan_serah_terima(
+  p_tanggal date, p_items jsonb default '[]'::jsonb, p_kedaluwarsa timestamptz default null
+) returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  d serah_terima_dokumen%rowtype; v_n int := 0; v_oleh text; v_base int;
+begin
+  if auth.uid() is null then raise exception 'Harus login'; end if;
+  if p_tanggal is null then raise exception 'Tanggal wajib'; end if;
+  if p_items is null then p_items := '[]'::jsonb; end if;
+  if jsonb_typeof(p_items) <> 'array' then raise exception 'Format item salah'; end if;
+  if jsonb_array_length(p_items) > 1000 then raise exception 'Terlalu banyak item (maks 1000)'; end if;
+  v_oleh := replace(coalesce(auth.jwt() ->> 'email', ''), '@etiketkemo.local', '');
+
+  perform pg_advisory_xact_lock(hashtext('serah_terima:' || p_tanggal::text));
+
+  select * into d from serah_terima_dokumen
+   where tanggal = p_tanggal and status <> 'dibatalkan' order by dibuat_at desc limit 1;
+  if not found then
+    insert into serah_terima_dokumen (tanggal, dibuat_oleh, kedaluwarsa_at)
+    values (p_tanggal, v_oleh, p_kedaluwarsa) returning * into d;
+  elsif d.status = 'selesai' then
+    raise exception 'Dokumen tanggal ini sudah ditutup. Buka kembali dahulu.';
+  elsif p_kedaluwarsa is not null and d.kedaluwarsa_at is not null and p_kedaluwarsa > d.kedaluwarsa_at then
+    update serah_terima_dokumen set kedaluwarsa_at = p_kedaluwarsa where id = d.id;
   end if;
 
-  return jsonb_build_object('ok', true, 'diterima', v_n,
-                            'status', case when v_sisa = 0 then 'selesai' else 'aktif' end);
+  select coalesce(max(urutan), -1) + 1 into v_base from serah_terima_item where dokumen_id = d.id;
+
+  insert into serah_terima_item (dokumen_id, etiket_id, urutan, snapshot, diserahkan_at, diserahkan_oleh)
+  select d.id, e.elem ->> 'etiket_id', v_base + (e.ord - 1)::int,
+         jsonb_build_object(
+           'pasien',  left(coalesce(e.elem ->> 'pasien',  ''), 120),
+           'no_rm',   left(coalesce(e.elem ->> 'no_rm',   ''), 40),
+           'ruang',   left(coalesce(e.elem ->> 'ruang',   ''), 80),
+           'obat',    left(coalesce(e.elem ->> 'obat',    ''), 200),
+           'hari_ke', left(coalesce(e.elem ->> 'hari_ke', ''), 10),
+           'pelarut', left(coalesce(e.elem ->> 'pelarut', ''), 160),
+           'bud',     left(coalesce(e.elem ->> 'bud',     ''), 40)),
+         now(), v_oleh
+    from jsonb_array_elements(p_items) with ordinality as e(elem, ord)
+   where coalesce(e.elem ->> 'etiket_id', '') <> ''
+  on conflict (dokumen_id, etiket_id) where etiket_id is not null do nothing;
+  get diagnostics v_n = row_count;
+
+  return jsonb_build_object('id', d.id, 'token', d.token, 'jumlah', v_n);
 end;
 $$;
 
@@ -192,3 +261,6 @@ grant execute on function get_serah_terima(text) to anon, authenticated;
 
 revoke all on function terima_serah_terima(text, uuid[], text) from public;
 grant execute on function terima_serah_terima(text, uuid[], text) to anon, authenticated;
+
+revoke all on function serahkan_serah_terima(date, jsonb, timestamptz) from public, anon;
+grant execute on function serahkan_serah_terima(date, jsonb, timestamptz) to authenticated;
