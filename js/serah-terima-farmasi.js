@@ -56,8 +56,10 @@ function stPesanSkema(err) {
    ============================================================ */
 let ST_DRAFT = null; // { tanggal, items:[snapshot...] }
 
-function daftarkanSerahTerimaOnline() {
-  const terpilih = Array.from(window._sel.kemo);
+function daftarkanSerahTerimaOnline(idsLangsung) {
+  // idsLangsung: dipakai tampilan "Daftar Etiket per pasien" (js/daftar-pasien.js);
+  // bila kosong, pakai centang tampilan lama (window._sel.kemo).
+  const terpilih = Array.isArray(idsLangsung) && idsLangsung.length ? idsLangsung : Array.from(window._sel.kemo);
   let rows, sumber;
   if (terpilih.length) {
     const set = new Set(terpilih.map(String));
