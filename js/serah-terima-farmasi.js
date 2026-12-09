@@ -224,7 +224,10 @@ async function stMuat() {
             <td>${stPill(d)}</td>
             <td style="text-align:right;"><button class="btn small" onclick="stBuka('${d.id}')">Detail</button></td></tr>`;
         }).join('')}</tbody></table></div>`
-        : '<p class="muted">Belum ada dokumen. Buka <b>Daftar Etiket</b>, pilih etiket, lalu klik <b>Daftarkan ke Serah Terima Online</b>.</p>'}
+        : `<div style="padding:18px 4px;">
+          <p style="margin:0 0 6px;"><b>Belum ada dokumen serah terima online.</b></p>
+          <p class="muted" style="margin:0 0 12px;">Dokumen dibuat dari <b>Daftar Etiket</b> (tab Etiket Kemo): centang etiket yang jadi diserahkan, lalu klik <b>📲 Daftarkan ke Serah Terima Online</b>. Setelah dibuat, dokumennya muncul di halaman ini.</p>
+          <button class="btn" onclick="navigate('dashboard')">Buka Daftar Etiket →</button></div>`}
     </div>`;
 }
 
