@@ -34,6 +34,10 @@
         background:var(--accent); color:#fff; }
   .btn.full{ width:100%; margin-top:14px; }
   .btn.small{ padding:8px 12px; font-size:13px; }
+  /* tombol utama perawat: target sentuh besar */
+  .item .btn{ min-height:48px; min-width:104px; font-size:16px; }
+  .ph .btn{ min-height:44px; }
+  .btn.bulk{ min-height:50px; margin:0 0 8px; font-size:16px; }
   .btn.ghost{ background:transparent; color:var(--text); border:1px solid var(--border); }
   .btn:disabled{ opacity:.45; cursor:not-allowed; }
   .msg{ padding:11px 13px; border-radius:12px; margin-bottom:12px; font-size:14px; font-weight:600; }
@@ -53,6 +57,14 @@
 
   .pasien{ background:var(--panel); border:1px solid var(--border); border-radius:16px; margin-bottom:12px; overflow:hidden; }
   .pasien.done{ border-color:var(--accent); }
+  .pasien.done .ph{ cursor:pointer; background:var(--accent-soft); }
+  .pasien.tunggu{ border-color:#e9b44c; border-width:2px; }
+  .pasien.tunggu .ph{ background:var(--warn-bg); }
+  .ph .st{ font-size:12px; font-weight:800; white-space:nowrap; color:var(--accent-dark); }
+  .pasien.tunggu .ph .st{ color:var(--warn); }
+  .item .obat{ font-size:16.5px; }
+  .item .meta{ font-size:12px; }
+  .bud-dekat{ color:var(--warn); font-weight:700; }
   .ph{ padding:11px 13px; background:var(--accent-soft); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .ph .nm{ flex:1; min-width:170px; font-weight:700; }
   .ph .nm small{ display:block; font-weight:400; color:var(--muted); margin-top:2px; }
@@ -61,6 +73,7 @@
   .obat{ font-weight:700; word-break:break-word; }
   .meta{ color:var(--muted); font-size:12.5px; margin-top:2px; }
   .tag{ font-size:11px; border:1px solid var(--border); border-radius:6px; padding:0 5px; margin-right:5px; color:var(--muted); }
+  .item.sudah{ background:rgba(16,185,129,.05); }
   .ok-box{ text-align:right; font-size:12px; color:var(--accent-dark); font-weight:700; white-space:nowrap; }
   .ok-box small{ display:block; color:var(--muted); font-weight:400; }
   .pending-box{ font-size:12px; color:var(--muted); }
@@ -95,8 +108,8 @@
         <div class="who"><span>Penerima: <b id="whoNama"></b></span><button class="linkbtn" onclick="gantiNama()">Ganti nama</button></div>
       </div>
       <div id="pesan"></div>
+      <div id="bulkDok"></div>
     </div>
-    <div id="bulkDok"></div>
     <div id="daftar"></div>
   </div>
 </div>
@@ -115,6 +128,7 @@ let DOK = null;          // {status, tanggal, items[]}
 let nama = '';           // nama perawat aktif
 let sibuk = false;       // mencegah klik ganda
 let timer = null;
+const BUKA = new Set();  // kunci pasien selesai yang dibuka manual
 
 const $ = id => document.getElementById(id);
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -195,23 +209,28 @@ function gambar(){
   else if (!aktif) pesan('warn', 'Dokumen ini sudah ditutup oleh Farmasi. Sediaan yang belum diterima tidak dapat dicentang lagi.');
 
   $('bulkDok').innerHTML = (aktif && n - ok > 0)
-    ? `<button class="btn full" style="margin:0 0 12px;" data-bulk="all">Terima semua yang belum (${n - ok})</button>` : '';
+    ? `<button class="btn full bulk" style="margin-top:0;" data-bulk="all">✓ Terima semua yang belum (${n - ok})</button>` : '';
 
-  $('daftar').innerHTML = kelompok().map((g, i) => {
-    const gOk = g.items.filter(x => x.diterima_at).length, gN = g.items.length, sisa = gN - gOk;
-    return `<div class="pasien ${sisa === 0 ? 'done' : ''}" data-ids="${esc(g.items.map(x => x.id).join(','))}">
-      <div class="ph">
-        <div class="nm">${i + 1}. ${esc(g.pasien)}<small>No. RM ${esc(g.rm || '-')}${g.ruang ? ' · Ruang ' + esc(g.ruang) : ''} · ${gOk}/${gN} diterima</small></div>
-        ${aktif && sisa > 0 ? `<button class="btn small" data-bulk="pasien">Terima semua (${sisa})</button>` : ''}
-      </div>
-      ${g.items.map(it => `<div class="item">
+  // pasien yang masih menunggu di atas, yang sudah selesai di bawah (ringkas)
+  const grup = kelompok().map(g => ({ g, sisa: g.items.filter(x => !x.diterima_at).length }));
+  grup.sort((a, b) => ((a.sisa === 0) - (b.sisa === 0)));
+  $('daftar').innerHTML = grup.map(({ g, sisa }, i) => {
+    const gN = g.items.length, gOk = gN - sisa, key = String(g.rm || g.pasien || '-');
+    const selesai = sisa === 0, terbuka = !selesai || BUKA.has(key);
+    const ph = `<div class="ph" ${selesai ? `data-toggle="${esc(key)}"` : ''}>
+        <div class="nm">${i + 1}. ${esc(g.pasien)}<small>No. RM ${esc(g.rm || '-')}${g.ruang ? ' · Ruang ' + esc(g.ruang) : ''}</small></div>
+        ${selesai ? `<span class="st">✓ Selesai (${gN}) ${terbuka ? '▴' : '▾'}</span>`
+                  : `<span class="st">⏳ ${gOk}/${gN} diterima</span>`}
+        ${aktif && sisa > 0 && gN > 1 ? `<button class="btn small" data-bulk="pasien">Terima semua (${sisa})</button>` : ''}
+      </div>`;
+    const isi = terbuka ? g.items.map(it => `<div class="item ${it.diterima_at ? 'sudah' : ''}">
         <div class="d">${it.hari_ke ? `<span class="tag">H-${esc(it.hari_ke)}</span>` : ''}<span class="obat">${esc(it.obat)}</span>
           <div class="meta">${esc(it.pelarut || '')}${it.pelarut && it.bud ? ' · ' : ''}${it.bud ? 'BUD: ' + esc(it.bud) : ''}</div></div>
         ${it.diterima_at
           ? `<div class="ok-box">✓ ${esc(it.diterima_oleh || '')}<small>${esc(fmtJam(it.diterima_at))}</small></div>`
-          : (aktif ? `<button class="btn small" data-item="${esc(it.id)}">Diterima</button>` : `<span class="pending-box">belum diterima</span>`)}
-      </div>`).join('')}
-    </div>`;
+          : (aktif ? `<button class="btn" data-item="${esc(it.id)}">✓ Diterima</button>` : `<span class="pending-box">belum diterima</span>`)}
+      </div>`).join('') : '';
+    return `<div class="pasien ${selesai ? 'done' : 'tunggu'}" data-ids="${esc(g.items.map(x => x.id).join(','))}">${ph}${isi}</div>`;
   }).join('');
 }
 
@@ -244,6 +263,8 @@ async function kirim(ids){
 }
 
 document.addEventListener('click', e => {
+  const t = e.target.closest('[data-toggle]');
+  if (t && !e.target.closest('button')) { const k = t.dataset.toggle; if (BUKA.has(k)) BUKA.delete(k); else BUKA.add(k); if (DOK) gambar(); return; }
   const b = e.target.closest('button[data-item],button[data-bulk]');
   if (!b || b.disabled || !DOK) return;
   const pending = DOK.items.filter(i => !i.diterima_at);

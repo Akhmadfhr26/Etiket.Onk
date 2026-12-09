@@ -277,3 +277,23 @@ tr.row-etiket td:nth-child(2){padding-left:46px;}
 .st-x{border:0;background:transparent;color:var(--danger);cursor:pointer;font-size:15px;padding:2px 6px;}
 .st-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;}
 .st-linkbox{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);}
+
+/* ---------- Serah Terima Online: tampilan Farmasi (menu per tanggal) ---------- */
+.st-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0 8px;}
+.st-stat{border:1px solid var(--border);border-radius:14px;padding:10px 12px;text-align:center;background:#fff;}
+.st-stat b{display:block;font-size:28px;line-height:1.1;}
+.st-stat span{font-size:12px;color:var(--muted);font-weight:600;}
+.st-stat.belum b{color:#6b7a72;} .st-stat.tunggu b{color:#9a5b00;} .st-stat.terima b{color:#0f7a57;}
+.st-stat.tunggu{background:#fff8ea;border-color:#f0d9a8;} .st-stat.terima{background:#f0fbf6;border-color:#bfe9d6;}
+.st-prog{height:10px;border-radius:99px;background:#e3ece7;overflow:hidden;display:flex;}
+.st-prog i{display:block;height:100%;} .st-prog .p-terima{background:#10b981;} .st-prog .p-tunggu{background:#f0b94d;}
+.st-chips{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 4px;}
+.st-chip{border:1px solid var(--border);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;cursor:pointer;color:#3d4f46;}
+.st-chip.on{background:var(--accent);border-color:var(--accent);color:#fff;}
+.st-card{border-left:5px solid #c9d3ce;}
+.st-card.s-tunggu{border-left-color:#f0b94d;} .st-card.s-terima{border-left-color:#10b981;}
+.st-card.s-terima .st-body{display:none;} .st-card.s-terima.open .st-body{display:block;}
+.st-card .st-head{cursor:default;} .st-card.s-terima .st-head{cursor:pointer;}
+.st-date{width:auto !important;min-width:160px;max-width:190px;}
+.st-ruang{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:14px 2px 6px;}
+.st-linkdet summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--accent);}

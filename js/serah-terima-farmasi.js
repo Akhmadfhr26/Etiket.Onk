@@ -136,75 +136,109 @@ async function stMuat() {
   stGambar(body);
 }
 
+let ST_FILTER = 'semua';          // semua | belum | tunggu | terima
+const ST_BUKA = new Set();        // kunci pasien selesai yang dibuka manual
+function stSetFilter(f) { ST_FILTER = f; stGambar(document.getElementById('stBody')); }
+function stToggleBuka(k) { if (ST_BUKA.has(k)) ST_BUKA.delete(k); else ST_BUKA.add(k); stGambar(document.getElementById('stBody')); }
+function stStatusEntry(e) { return !e.item ? 'belum' : (e.item.diterima_at ? 'terima' : 'tunggu'); }
+
 function stGambar(body) {
+  if (!body) return;
   const { dok, entries } = ST_VIEW;
   const aktif = !dok || dok.status === 'aktif';
   const ditutup = dok && dok.status === 'selesai';
-  const nSerah = entries.filter(e => e.item).length;
-  const nTerima = entries.filter(e => e.item && e.item.diterima_at).length;
-  const nBelum = entries.length - nSerah;
+  const cnt = { belum: 0, tunggu: 0, terima: 0 };
+  entries.forEach(e => cnt[stStatusEntry(e)]++);
+  const total = entries.length, nSerah = cnt.tunggu + cnt.terima;
+  const pct = n => total ? Math.round(n / total * 100) : 0;
 
   const map = new Map();
   entries.forEach(e => {
     const k = e.s.no_rm || e.s.pasien || '-';
-    if (!map.has(k)) map.set(k, { pasien: e.s.pasien, no_rm: e.s.no_rm, ruang: e.s.ruang, list: [] });
+    if (!map.has(k)) map.set(k, { key: String(k), pasien: e.s.pasien, no_rm: e.s.no_rm, ruang: e.s.ruang, list: [] });
     map.get(k).list.push(e);
   });
-  const grup = Array.from(map.values());
+  const semuaGrup = Array.from(map.values());
+  const status = g => g.list.some(e => !e.item) ? 'belum' : (g.list.some(e => !e.item.diterima_at) ? 'tunggu' : 'terima');
+  // pasien tampil bila punya minimal satu sediaan sesuai filter
+  const grup = semuaGrup.filter(g => ST_FILTER === 'semua' || g.list.some(e => stStatusEntry(e) === ST_FILTER));
 
   const linkHtml = dok ? `
-      <div class="muted" style="margin:10px 0 4px;">Link perawat (satu link untuk tanggal ini; perawat hanya melihat sediaan yang <b>sudah Anda serahkan</b>):</div>
-      <input class="st-linkbox" id="stLinkBox" type="text" readonly value="${escapeHtml(stLink(dok.token))}" onfocus="this.select()">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-        <button class="btn small" onclick="stSalin(document.getElementById('stLinkBox').value, this)">📋 Salin Link</button>
-        <a class="btn small" style="text-decoration:none;" target="_blank" rel="noopener" href="${escapeHtml(stWaUrl(dok.token, dok.tanggal))}">💬 WhatsApp</a>
-        <span class="spacer" style="flex:1"></span>
-        ${ditutup ? `<button class="btn ghost small" onclick="stUbahStatus('${dok.id}','aktif')">Buka kembali</button>`
-                  : `<button class="btn ghost small" onclick="stUbahStatus('${dok.id}','selesai')">Tutup dokumen</button>`}
-        <button class="btn danger small" onclick="stUbahStatus('${dok.id}','dibatalkan')">Batalkan link</button>
-      </div>
-      <div class="muted" style="margin-top:6px;">Berlaku sampai ${dok.kedaluwarsa_at ? escapeHtml(fmtDateTime(dok.kedaluwarsa_at)) : 'tanpa batas'} · dibuat ${escapeHtml(fmtDateTime(dok.dibuat_at))} oleh ${escapeHtml(dok.dibuat_oleh || '-')}</div>`
-    : `<div class="muted" style="margin-top:10px;">Belum ada link untuk tanggal ini. Link otomatis dibuat saat Anda pertama kali klik <b>Serahkan</b>, atau buat sekarang agar bisa dibagikan lebih dulu (perawat akan melihat daftar kosong sampai ada yang diserahkan).</div>
+      <details class="st-linkdet" style="margin-top:12px;" ${nSerah === 0 ? 'open' : ''}>
+        <summary>🔗 Link perawat &amp; pengaturan dokumen</summary>
+        <div class="muted" style="margin:8px 0 4px;">Satu link untuk tanggal ini. Perawat hanya melihat sediaan yang <b>sudah Anda serahkan</b>.</div>
+        <input class="st-linkbox" id="stLinkBox" type="text" readonly value="${escapeHtml(stLink(dok.token))}" onfocus="this.select()">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          <button class="btn small" onclick="stSalin(document.getElementById('stLinkBox').value, this)">📋 Salin Link</button>
+          <a class="btn small" style="text-decoration:none;" target="_blank" rel="noopener" href="${escapeHtml(stWaUrl(dok.token, dok.tanggal))}">💬 WhatsApp</a>
+        </div>
+        <div class="muted" style="margin-top:6px;">Berlaku sampai ${dok.kedaluwarsa_at ? escapeHtml(fmtDateTime(dok.kedaluwarsa_at)) : 'tanpa batas'} · dibuat ${escapeHtml(fmtDateTime(dok.dibuat_at))} oleh ${escapeHtml(dok.dibuat_oleh || '-')}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px dashed var(--border);">
+          ${ditutup ? `<button class="btn ghost small" onclick="stUbahStatus('${dok.id}','aktif')">Buka kembali dokumen</button>`
+                    : `<button class="btn ghost small" onclick="stUbahStatus('${dok.id}','selesai')">Tutup dokumen</button>`}
+          <button class="btn ghost small" style="color:#b42318;border-color:#f3c4bf;" onclick="stUbahStatus('${dok.id}','batalkan_x')">Batalkan link…</button>
+        </div>
+      </details>`
+    : `<div class="muted" style="margin-top:10px;">Belum ada link untuk tanggal ini. Link otomatis dibuat saat Anda pertama kali klik <b>Serahkan</b>, atau buat sekarang agar bisa dibagikan lebih dulu (perawat melihat daftar kosong sampai ada yang diserahkan).</div>
        <div style="margin-top:8px;"><button class="btn small" onclick="stSerahkan([])">🔗 Buat link perawat</button></div>`;
+
+  const chip = (k, label, n) => `<button class="st-chip ${ST_FILTER === k ? 'on' : ''}" onclick="stSetFilter('${k}')">${label} (${n})</button>`;
+
+  let ruangSebelum = null;
+  const kartu = grup.map((g, gi) => {
+    const st = status(g);
+    const sisa = g.list.filter(e => !e.item);
+    const tampil = g.list.filter(e => ST_FILTER === 'semua' || stStatusEntry(e) === ST_FILTER);
+    const selesai = st === 'terima', terbuka = !selesai || ST_BUKA.has(g.key) || ST_FILTER === 'terima';
+    const ruang = g.ruang || 'Tanpa ruang';
+    const judulRuang = ruang !== ruangSebelum ? `<div class="st-ruang">${escapeHtml(ruang)}</div>` : '';
+    ruangSebelum = ruang;
+    const label = { belum: '○ Belum diserahkan', tunggu: '⏳ Menunggu perawat', terima: '✓ Selesai diterima' }[st];
+    return judulRuang + `<div class="card st-card s-${st} ${terbuka ? 'open' : ''}">
+        <div class="filter-line st-head" ${selesai ? `onclick="stToggleBuka('${escapeHtml(g.key)}')"` : ''}>
+          <div><b>${escapeHtml(g.pasien)}</b> <span class="muted">· RM ${escapeHtml(g.no_rm || '-')} · ${g.list.length} sediaan</span>
+            <div style="margin-top:3px;font-size:12px;font-weight:800;color:${st === 'terima' ? '#0f7a57' : st === 'tunggu' ? '#9a5b00' : '#6b7a72'};">${label}${selesai ? (terbuka ? ' ▴' : ' ▾') : ''}</div></div>
+          <span class="spacer"></span>
+          ${aktif && sisa.length ? `<button class="btn small" data-ids="${escapeHtml(sisa.map(e => e.id).join(','))}" onclick="event.stopPropagation();stSerahkanTombol(this)">📤 Serahkan pasien ini (${sisa.length})</button>` : ''}
+        </div>
+        <div class="st-body">${tampil.map(e => {
+          const it = e.item, s = e.s;
+          const pill = !it ? '<span class="pill off">○ Belum diserahkan</span>'
+            : it.diterima_at ? `<span class="pill ok">✓ Diterima ${escapeHtml(it.diterima_oleh || '')}</span> <span class="muted">${escapeHtml(stJam(it.diterima_at))}</span>`
+            : `<span class="pill warn">⏳ Diserahkan ${escapeHtml(stJam(it.diserahkan_at))}</span>`;
+          const aksi = !it ? (aktif ? `<button class="btn small" data-ids="${escapeHtml(e.id)}" onclick="stSerahkanTombol(this)">Serahkan</button>` : '')
+            : (!it.diterima_at && aktif ? `<button class="btn ghost small" onclick="stTarik('${escapeHtml(it.id)}')" title="Tarik kembali (hanya selama belum diterima perawat)">↩ Tarik</button>` : '');
+          return `<div class="st-item"><span>${s.hari_ke ? `<span class="badge">H-${escapeHtml(s.hari_ke)}</span> ` : ''}<b>${escapeHtml(s.obat)}</b>
+              <span class="muted">${s.pelarut ? ' · ' + escapeHtml(s.pelarut) : ''}${s.bud ? ' · BUD ' + escapeHtml(s.bud) : ''}</span></span>
+              <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">${pill}${aksi}</span></div>`;
+        }).join('')}</div>
+      </div>`;
+  }).join('');
 
   body.innerHTML = `
     <div class="card">
       <div class="filter-line">
         <h2 style="margin:0;">Serah terima kemo</h2>
-        <input type="date" value="${escapeHtml(ST_TGL)}" onchange="stGantiTgl(this.value)">
+        <input type="date" class="st-date" value="${escapeHtml(ST_TGL)}" onchange="stGantiTgl(this.value)">
         <button class="btn ghost small" onclick="stTglHariIni(0)">Hari ini</button>
         <button class="btn ghost small" onclick="stTglHariIni(1)">Besok</button>
         ${dok ? stPill(dok) : ''}
         <span class="spacer"></span>
         <button class="btn ghost small" onclick="stMuat()">↻ Muat ulang</button>
       </div>
-      <div class="muted" style="margin-top:6px;">${escapeHtml(stFmtTglPanjang(ST_TGL))} · <b>${grup.length}</b> pasien · <b>${entries.length}</b> sediaan ·
-        <b>${nSerah}</b> diserahkan · <b>${nTerima}</b> diterima perawat${nBelum ? ` · <span style="color:#9a5b00;font-weight:700;">${nBelum} belum diserahkan</span>` : ''}</div>
-      ${ditutup ? '<div class="msg warn" style="margin-top:8px;">Dokumen tanggal ini sudah ditutup. Klik “Buka kembali” bila perlu menyerahkan lagi.</div>' : ''}
+      <div class="muted" style="margin-top:6px;">${escapeHtml(stFmtTglPanjang(ST_TGL))} · ${semuaGrup.length} pasien · ${total} sediaan</div>
+      <div class="st-stats">
+        <div class="st-stat belum"><b>${cnt.belum}</b><span>○ Belum diserahkan</span></div>
+        <div class="st-stat tunggu"><b>${cnt.tunggu}</b><span>⏳ Menunggu perawat</span></div>
+        <div class="st-stat terima"><b>${cnt.terima}</b><span>✓ Diterima</span></div>
+      </div>
+      <div class="st-prog" title="${cnt.terima} diterima, ${cnt.tunggu} menunggu, ${cnt.belum} belum diserahkan"><i class="p-terima" style="width:${pct(cnt.terima)}%"></i><i class="p-tunggu" style="width:${pct(cnt.tunggu)}%"></i></div>
+      ${ditutup ? '<div class="msg warn" style="margin-top:10px;">Dokumen tanggal ini sudah ditutup. Buka kembali lewat pengaturan dokumen bila perlu menyerahkan lagi.</div>' : ''}
+      ${aktif && cnt.belum ? `<div style="margin-top:12px;"><button class="btn" data-ids="${escapeHtml(entries.filter(e => !e.item).map(e => e.id).join(','))}" onclick="stSerahkanTombol(this)">📤 Serahkan semua yang belum (${cnt.belum})</button></div>` : ''}
       ${linkHtml}
-      ${aktif && nBelum ? `<div style="margin-top:12px;"><button class="btn" data-ids="${escapeHtml(entries.filter(e => !e.item).map(e => e.id).join(','))}" onclick="stSerahkanTombol(this)">📤 Serahkan semua yang belum (${nBelum})</button></div>` : ''}
+      <div class="st-chips">${chip('semua', 'Semua', total)}${chip('belum', '○ Belum diserahkan', cnt.belum)}${chip('tunggu', '⏳ Menunggu perawat', cnt.tunggu)}${chip('terima', '✓ Diterima', cnt.terima)}</div>
     </div>
-    ${grup.length ? grup.map((g, gi) => {
-      const sisa = g.list.filter(e => !e.item);
-      return `<div class="card">
-        <div class="filter-line">
-          <div><b>${gi + 1}. ${escapeHtml(g.pasien)}</b> <span class="muted">· RM ${escapeHtml(g.no_rm || '-')}${g.ruang ? ' · ' + escapeHtml(g.ruang) : ''}</span></div>
-          <span class="spacer"></span>
-          ${aktif && sisa.length ? `<button class="btn small" data-ids="${escapeHtml(sisa.map(e => e.id).join(','))}" onclick="stSerahkanTombol(this)">📤 Serahkan pasien ini (${sisa.length})</button>` : ''}
-        </div>
-        ${g.list.map(e => {
-          const it = e.item, s = e.s;
-          const status = !it ? '<span class="pill off">Belum diserahkan</span>'
-            : it.diterima_at ? `<span class="pill ok">✓ Diterima ${escapeHtml(it.diterima_oleh || '')}</span> <span class="muted">${escapeHtml(stJam(it.diterima_at))}</span>`
-            : `<span class="pill warn">Diserahkan ${escapeHtml(stJam(it.diserahkan_at))} · menunggu perawat</span>`;
-          const aksi = !it ? (aktif ? `<button class="btn small" data-ids="${escapeHtml(e.id)}" onclick="stSerahkanTombol(this)">Serahkan</button>` : '')
-            : (!it.diterima_at && aktif ? `<button class="btn ghost small" onclick="stTarik('${escapeHtml(it.id)}')" title="Tarik kembali (hanya selama belum diterima perawat)">↩ Tarik</button>` : '');
-          return `<div class="st-item"><span>${s.hari_ke ? `<span class="badge">H-${escapeHtml(s.hari_ke)}</span> ` : ''}<b>${escapeHtml(s.obat)}</b>
-              <span class="muted">${s.pelarut ? ' · ' + escapeHtml(s.pelarut) : ''}${s.bud ? ' · BUD ' + escapeHtml(s.bud) : ''}</span></span>
-              <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">${status}${aksi}</span></div>`;
-        }).join('')}
-      </div>`;
-    }).join('') : `<div class="card"><div class="muted" style="padding:14px 4px;">Tidak ada etiket kemo pada tanggal ini. Pilih tanggal lain di atas.</div></div>`}`;
+    ${grup.length ? kartu : `<div class="card"><div class="muted" style="padding:14px 4px;">${total ? 'Tidak ada sediaan pada filter ini.' : 'Tidak ada etiket kemo pada tanggal ini. Pilih tanggal lain di atas.'}</div></div>`}`;
 }
 
 function stSerahkanTombol(btn) { stSerahkan((btn.dataset.ids || '').split(',').filter(Boolean)); }
@@ -240,6 +274,7 @@ async function stTarik(itemId) {
 }
 
 async function stUbahStatus(id, status) {
+  if (status === 'batalkan_x') status = 'dibatalkan';
   const teks = { dibatalkan: 'Batalkan link ini? Link perawat tidak akan bisa dibuka lagi (serahkan ulang akan membuat link baru).',
                  selesai: 'Tutup dokumen ini? Perawat tidak bisa mencentang lagi dan Farmasi tidak bisa menyerahkan lagi sampai dibuka kembali.',
                  aktif: 'Buka kembali dokumen ini?' }[status];
