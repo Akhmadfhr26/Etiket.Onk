@@ -382,6 +382,7 @@ function renderDashFilters() {
       <input type="date" class="date-chip ${d.range === 'date' ? 'active' : ''}" value="${escapeHtml(d.date || '')}" onchange="setDashDate(this.value)" title="Pilih tanggal tertentu">
       <span class="spacer"></span>
       <button class="btn ghost small" onclick="bukaSerahTerima()" title="Dokumen bukti serah terima: nama pasien, obat &amp; dosis, ceklist (sesuai tanggal yang dipilih)">📄 Bukti Serah Terima</button>
+      <button class="btn small" onclick="daftarkanSerahTerimaOnline()" title="Buat dokumen serah terima online + link untuk perawat (etiket yang dicentang, atau sesuai tanggal yang dipilih)">📲 Daftarkan ke Serah Terima Online</button>
     </div>
     ${printOn ? `
     <div class="filter-line">
@@ -646,6 +647,7 @@ function updateSelBar() {
         <button class="btn" onclick="cetakTerpilih('label')">🏷️ Cetak Label Obat</button>
         <button class="btn" onclick="cetakTerpilih('identitas')">🪪 Cetak Label Identitas</button>
         <button class="btn" onclick="bukaSerahTerima(true)" title="Bukti serah terima khusus etiket yang dicentang">📄 Bukti Serah Terima</button>
+        <button class="btn" onclick="daftarkanSerahTerimaOnline()" title="Buat dokumen serah terima online untuk etiket yang dicentang">📲 Daftarkan ke Serah Terima Online</button>
         ${printOn ? `<select onchange="tandaiCetakTerpilih(this.value); this.value='';" title="Ubah status cetak etiket terpilih secara manual">
           <option value="">Tandai…</option>
           <option value="sudah">✔ Sudah dicetak</option>

@@ -262,3 +262,18 @@ tr.row-etiket td:nth-child(2){padding-left:46px;}
 #sitoCard .hint a{color:var(--accent);font-weight:700;text-decoration:none;}
 #sitoCard .hint a:hover{text-decoration:underline;}
 #sitoCard .msg{margin:6px 0 10px;}
+
+
+/* ---------- Serah Terima Online (jendela pratinjau farmasi) ---------- */
+.st-overlay{position:fixed;inset:0;background:rgba(10,20,15,.5);z-index:60;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px;}
+.st-modal{background:var(--panel);border-radius:16px;max-width:780px;width:100%;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.3);}
+.st-overlay .spacer,.st-modal .spacer{flex:1;}
+.st-overlay .muted,.st-modal .muted{color:var(--muted);font-size:12.5px;}
+.st-scroll{max-height:55vh;overflow:auto;border:1px solid var(--border);border-radius:12px;}
+.st-pasien{border-bottom:1px solid var(--border);}
+.st-pasien:last-child{border-bottom:0;}
+.st-ph{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 10px;background:rgba(16,185,129,.08);}
+.st-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-top:1px solid var(--border);font-size:13px;}
+.st-x{border:0;background:transparent;color:var(--danger);cursor:pointer;font-size:15px;padding:2px 6px;}
+.st-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;}
+.st-linkbox{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);}

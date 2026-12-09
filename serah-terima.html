@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Serah Terima Sediaan Kemoterapi</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<style>
+  :root{
+    --bg:#f2f7f4; --panel:#fff; --text:#1a2420; --muted:#6b7a72; --border:#e0eae4;
+    --accent:#10b981; --accent-dark:#0f7a57; --accent-soft:#e6f7f0;
+    --warn-bg:#fff7e6; --warn:#92400e; --err-bg:#fdecec; --err:#991b1b;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0f1714; --panel:#18221e; --text:#e6efe9; --muted:#8fa196; --border:#2a3832;
+      --accent-soft:#12372a; --accent-dark:#4ade9d; --warn-bg:#3a3010; --warn:#f2cf6b; --err-bg:#3d1b1b; --err:#f5a3a3; }
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; }
+  body{ font-family:Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; font-size:15px;
+        background:var(--bg); color:var(--text); -webkit-text-size-adjust:100%; }
+  .hidden{ display:none !important; }
+  button,input{ font-family:inherit; font-size:15px; }
+  .wrap{ max-width:720px; margin:0 auto; padding:14px 12px 40px; }
+
+  .card{ background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:16px; margin-bottom:12px; }
+  h1{ font-size:18px; margin:0 0 2px; }
+  .sub{ color:var(--muted); font-size:13px; }
+  label{ display:block; font-weight:600; font-size:13px; margin:14px 0 5px; }
+  input[type=text]{ width:100%; padding:12px 14px; border:1px solid var(--border); border-radius:12px;
+                    background:var(--bg); color:var(--text); }
+  .btn{ border:0; border-radius:12px; padding:12px 16px; cursor:pointer; font-weight:700;
+        background:var(--accent); color:#fff; }
+  .btn.full{ width:100%; margin-top:14px; }
+  .btn.small{ padding:8px 12px; font-size:13px; }
+  .btn.ghost{ background:transparent; color:var(--text); border:1px solid var(--border); }
+  .btn:disabled{ opacity:.45; cursor:not-allowed; }
+  .msg{ padding:11px 13px; border-radius:12px; margin-bottom:12px; font-size:14px; font-weight:600; }
+  .msg.err{ background:var(--err-bg); color:var(--err); }
+  .msg.warn{ background:var(--warn-bg); color:var(--warn); }
+  .msg.ok{ background:var(--accent-soft); color:var(--accent-dark); }
+  .center{ text-align:center; padding:36px 16px; }
+  .center .big{ font-size:38px; }
+
+  .head{ position:sticky; top:0; z-index:5; background:var(--bg); padding:8px 0 4px; }
+  .head .card{ margin-bottom:8px; }
+  .who{ display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px; }
+  .linkbtn{ background:none; border:0; color:var(--accent-dark); text-decoration:underline; cursor:pointer; padding:0; font-size:13px; }
+  .bar{ height:8px; border-radius:99px; background:var(--border); overflow:hidden; margin:8px 0 4px; }
+  .bar i{ display:block; height:100%; background:var(--accent); width:0; transition:width .25s; }
+  .prog{ font-weight:700; }
+
+  .pasien{ background:var(--panel); border:1px solid var(--border); border-radius:16px; margin-bottom:12px; overflow:hidden; }
+  .pasien.done{ border-color:var(--accent); }
+  .ph{ padding:11px 13px; background:var(--accent-soft); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .ph .nm{ flex:1; min-width:170px; font-weight:700; }
+  .ph .nm small{ display:block; font-weight:400; color:var(--muted); margin-top:2px; }
+  .item{ display:flex; gap:10px; align-items:center; justify-content:space-between; padding:12px 13px; border-top:1px solid var(--border); }
+  .item .d{ flex:1; min-width:0; }
+  .obat{ font-weight:700; word-break:break-word; }
+  .meta{ color:var(--muted); font-size:12.5px; margin-top:2px; }
+  .tag{ font-size:11px; border:1px solid var(--border); border-radius:6px; padding:0 5px; margin-right:5px; color:var(--muted); }
+  .ok-box{ text-align:right; font-size:12px; color:var(--accent-dark); font-weight:700; white-space:nowrap; }
+  .ok-box small{ display:block; color:var(--muted); font-weight:400; }
+  .pending-box{ font-size:12px; color:var(--muted); }
+  @media (max-width:420px){ .item{ flex-direction:column; align-items:stretch; } .ok-box{ text-align:left; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Layar 0: pesan status (link tidak valid, dibatalkan, kedaluwarsa) -->
+  <div id="vStatus" class="card center hidden"></div>
+
+  <!-- Layar 1: isi nama dulu -->
+  <div id="vNama" class="card hidden">
+    <h1>Serah Terima Sediaan Kemoterapi</h1>
+    <div class="sub" id="namaRs">Instalasi Farmasi</div>
+    <div id="namaMsg" style="margin-top:12px;"></div>
+    <label for="inNama">Nama Anda (perawat yang menerima)</label>
+    <input type="text" id="inNama" placeholder="Ketik nama lengkap" autocomplete="name" maxlength="60">
+    <div class="sub" style="margin-top:6px;">Nama ini tercatat bersama jam penerimaan setiap sediaan yang Anda terima.</div>
+    <button class="btn full" id="btnMulai" onclick="mulai()">Mulai</button>
+  </div>
+
+  <!-- Layar 2: daftar serah terima -->
+  <div id="vDaftar" class="hidden">
+    <div class="head">
+      <div class="card">
+        <h1>Serah Terima Sediaan Kemoterapi</h1>
+        <div class="sub" id="tglLabel"></div>
+        <div class="bar"><i id="barFill"></i></div>
+        <div class="prog" id="progLabel"></div>
+        <div class="who"><span>Penerima: <b id="whoNama"></b></span><button class="linkbtn" onclick="gantiNama()">Ganti nama</button></div>
+      </div>
+      <div id="pesan"></div>
+    </div>
+    <div id="bulkDok"></div>
+    <div id="daftar"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/supabaseClient.js"></script>
+<script>
+/* ============================================================
+   SERAH TERIMA ONLINE — SISI PERAWAT (tanpa login)
+   Seluruh akses data lewat dua fungsi database yang menuntut token link:
+     get_serah_terima(p_token), terima_serah_terima(p_token, p_item_ids, p_nama)
+   ============================================================ */
+const TOKEN = (new URLSearchParams(location.search).get('t') || '').trim();
+const KEY_NAMA = 'st_nama_perawat';
+let DOK = null;          // {status, tanggal, items[]}
+let nama = '';           // nama perawat aktif
+let sibuk = false;       // mencegah klik ganda
+let timer = null;
+
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fmtJam(d){ const x=new Date(d); return isNaN(x) ? '' : x.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}); }
+function fmtTgl(d){ if(!d) return ''; const [y,m,dd]=String(d).split('-').map(Number);
+  return new Date(y,m-1,dd).toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'}); }
+function lihat(v){ ['vStatus','vNama','vDaftar'].forEach(k => $(k).classList.toggle('hidden', k !== v)); }
+function pesan(tipe, teks){ $('pesan').innerHTML = teks ? `<div class="msg ${tipe}">${esc(teks)}</div>` : ''; }
+
+function layarStatus(st){
+  clearInterval(timer);
+  const t = {
+    tidak_ditemukan: ['🔍', 'Link tidak valid', 'Periksa kembali link yang dikirim Farmasi, atau minta link baru.'],
+    dibatalkan:      ['🚫', 'Serah terima dibatalkan', 'Dokumen ini dibatalkan oleh Farmasi. Hubungi Farmasi untuk informasi lebih lanjut.'],
+    kedaluwarsa:     ['⌛', 'Link sudah kedaluwarsa', 'Minta link baru kepada Farmasi.']
+  }[st] || ['⚠️', 'Tidak dapat dibuka', 'Coba lagi nanti atau hubungi Farmasi.'];
+  $('vStatus').innerHTML = `<div class="big">${t[0]}</div><h1 style="margin-top:8px;">${t[1]}</h1><p class="sub">${t[2]}</p>`;
+  lihat('vStatus');
+}
+
+/* ---------------- layar nama ---------------- */
+function tampilNama(){
+  $('inNama').value = localStorage.getItem(KEY_NAMA) || '';
+  lihat('vNama');
+}
+$('inNama').addEventListener('keydown', e => { if (e.key === 'Enter') mulai(); });
+
+async function mulai(){
+  const v = $('inNama').value.trim().replace(/\s+/g, ' ');
+  if (v.length < 2) { $('namaMsg').innerHTML = '<div class="msg err">Nama wajib diisi (minimal 2 huruf).</div>'; $('inNama').focus(); return; }
+  nama = v; localStorage.setItem(KEY_NAMA, nama);
+  $('btnMulai').disabled = true;
+  const ok = await ambil();
+  $('btnMulai').disabled = false;
+  if (!ok) return;
+  $('whoNama').textContent = nama;
+  lihat('vDaftar');
+  clearInterval(timer);
+  timer = setInterval(() => { if (!document.hidden && !sibuk) ambil(true); }, 20000);
+}
+function gantiNama(){ clearInterval(timer); tampilNama(); }
+
+/* ---------------- data ---------------- */
+async function ambil(diam){
+  try {
+    const { data, error } = await supabase.rpc('get_serah_terima', { p_token: TOKEN });
+    if (error) throw error;
+    if (!data || (data.status !== 'aktif' && data.status !== 'selesai')) { layarStatus(data && data.status); return false; }
+    DOK = data; gambar(); return true;
+  } catch (e) {
+    if (diam) pesan('warn', 'Koneksi bermasalah, mencoba lagi otomatis…');
+    else { $('namaMsg').innerHTML = '<div class="msg err">Gagal memuat: ' + esc(e.message || e) + '</div>'; }
+    return false;
+  }
+}
+
+function kelompok(){
+  const map = new Map();
+  (DOK.items || []).forEach(it => {
+    const k = String(it.no_rm || it.pasien || '-');
+    if (!map.has(k)) map.set(k, { pasien: it.pasien, rm: it.no_rm, ruang: it.ruang, items: [] });
+    const g = map.get(k); if (!g.ruang && it.ruang) g.ruang = it.ruang; g.items.push(it);
+  });
+  return Array.from(map.values()).sort((a,b) =>
+    String(a.ruang||'').localeCompare(String(b.ruang||''),'id') || String(a.pasien||'').localeCompare(String(b.pasien||''),'id'));
+}
+
+function gambar(){
+  const items = DOK.items || [];
+  const n = items.length, ok = items.filter(i => i.diterima_at).length;
+  const aktif = DOK.status === 'aktif';
+  $('tglLabel').textContent = fmtTgl(DOK.tanggal);
+  $('barFill').style.width = (n ? Math.round(ok / n * 100) : 0) + '%';
+  $('progLabel').textContent = ok + ' dari ' + n + ' sediaan diterima';
+  pesan('', '');
+  if (!aktif && ok === n) pesan('ok', '✓ Semua sediaan sudah diterima. Serah terima selesai.');
+  else if (!aktif) pesan('warn', 'Dokumen ini sudah ditutup oleh Farmasi. Sediaan yang belum diterima tidak dapat dicentang lagi.');
+
+  $('bulkDok').innerHTML = (aktif && n - ok > 0)
+    ? `<button class="btn full" style="margin:0 0 12px;" data-bulk="all">Terima semua yang belum (${n - ok})</button>` : '';
+
+  $('daftar').innerHTML = kelompok().map((g, i) => {
+    const gOk = g.items.filter(x => x.diterima_at).length, gN = g.items.length, sisa = gN - gOk;
+    return `<div class="pasien ${sisa === 0 ? 'done' : ''}" data-ids="${esc(g.items.map(x => x.id).join(','))}">
+      <div class="ph">
+        <div class="nm">${i + 1}. ${esc(g.pasien)}<small>No. RM ${esc(g.rm || '-')}${g.ruang ? ' · Ruang ' + esc(g.ruang) : ''} · ${gOk}/${gN} diterima</small></div>
+        ${aktif && sisa > 0 ? `<button class="btn small" data-bulk="pasien">Terima semua (${sisa})</button>` : ''}
+      </div>
+      ${g.items.map(it => `<div class="item">
+        <div class="d">${it.hari_ke ? `<span class="tag">H-${esc(it.hari_ke)}</span>` : ''}<span class="obat">${esc(it.obat)}</span>
+          <div class="meta">${esc(it.pelarut || '')}${it.pelarut && it.bud ? ' · ' : ''}${it.bud ? 'BUD: ' + esc(it.bud) : ''}</div></div>
+        ${it.diterima_at
+          ? `<div class="ok-box">✓ ${esc(it.diterima_oleh || '')}<small>${esc(fmtJam(it.diterima_at))}</small></div>`
+          : (aktif ? `<button class="btn small" data-item="${esc(it.id)}">Diterima</button>` : `<span class="pending-box">belum diterima</span>`)}
+      </div>`).join('')}
+    </div>`;
+  }).join('');
+}
+
+/* ---------------- aksi ---------------- */
+async function kirim(ids){
+  if (sibuk || !ids.length) return;
+  if (nama.length < 2) { tampilNama(); return; }
+  sibuk = true; pesan('', '');
+  document.querySelectorAll('button[data-item],button[data-bulk]').forEach(b => b.disabled = true);
+  try {
+    const { data, error } = await supabase.rpc('terima_serah_terima', { p_token: TOKEN, p_item_ids: ids, p_nama: nama });
+    if (error) throw error;
+    if (!data || !data.ok) {
+      const e = data && data.error;
+      if (e === 'nama_wajib') { tampilNama(); return; }
+      if (['tidak_ditemukan', 'dibatalkan', 'kedaluwarsa'].includes(e)) { layarStatus(e); return; }
+      await ambil(true);
+      pesan('warn', e === 'selesai' ? 'Dokumen sudah ditutup. Tidak ada yang bisa dicentang lagi.' : 'Permintaan tidak dapat diproses.');
+      return;
+    }
+    await ambil(true);
+    if (data.diterima < ids.length) pesan('warn', 'Sebagian sudah diterima lebih dulu oleh orang lain; tampilan sudah diperbarui.');
+  } catch (e) {
+    pesan('err', 'Gagal menyimpan: ' + (e.message || e) + '. Coba lagi.');
+    await ambil(true);
+  } finally {
+    sibuk = false;
+    if (DOK) gambar();
+  }
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-item],button[data-bulk]');
+  if (!b || b.disabled || !DOK) return;
+  const pending = DOK.items.filter(i => !i.diterima_at);
+  if (b.dataset.item) return kirim([b.dataset.item]);
+  let ids;
+  if (b.dataset.bulk === 'pasien') {
+    const set = new Set(b.closest('.pasien').dataset.ids.split(','));
+    ids = pending.filter(i => set.has(i.id)).map(i => i.id);
+  } else ids = pending.map(i => i.id);
+  if (!ids.length) return;
+  if (!confirm('Tandai ' + ids.length + ' sediaan sebagai DITERIMA atas nama "' + nama + '"?\nTindakan ini tidak dapat dibatalkan.')) return;
+  kirim(ids);
+});
+
+/* ---------------- mulai ---------------- */
+(function init(){
+  if (TOKEN.length < 32) { layarStatus('tidak_ditemukan'); return; }
+  tampilNama();
+})();
+</script>
+</body>
+</html>
