@@ -291,3 +291,116 @@ async function stUbahStatus(id, status) {
 setInterval(() => {
   if (typeof CURRENT_ROUTE !== 'undefined' && CURRENT_ROUTE === 'serah_terima' && !document.hidden && !document.getElementById('stModal')) stMuat();
 }, 20000);
+
+/* ============================================================
+   3) PASANG TOMBOL di Daftar Etiket (tanpa mengubah js/app.js)
+   Pola sama dengan js/sitostatika.js: membungkus fungsi asli, memanggil
+   yang asli dulu, lalu menambah tombol. Aman bila tombol sudah ada (tidak dobel).
+   ============================================================ */
+(function () {
+  function sudahAda(container) {
+    return !!container.querySelector('[data-st-online],[onclick*="daftarkanSerahTerimaOnline"]');
+  }
+  function buatTombol(kelas) {
+    const b = document.createElement('button');
+    b.className = kelas; b.setAttribute('data-st-online', '1');
+    b.textContent = '📲 Daftarkan ke Serah Terima Online';
+    b.title = 'Buat dokumen serah terima online + link untuk perawat (etiket yang dicentang, atau sesuai tanggal yang dipilih)';
+    b.onclick = () => window.daftarkanSerahTerimaOnline();
+    return b;
+  }
+  function sisipkan(container, kelas) {
+    if (!container || sudahAda(container)) return;
+    const ref = Array.from(container.querySelectorAll('button')).find(b => /Bukti Serah Terima/i.test(b.textContent));
+    if (ref) ref.insertAdjacentElement('afterend', buatTombol(kelas));
+    else container.appendChild(buatTombol(kelas));
+  }
+
+  // baris filter tanggal
+  const filtersAsli = window.renderDashFilters;
+  if (typeof filtersAsli === 'function') {
+    window.renderDashFilters = function () {
+      filtersAsli.apply(this, arguments);
+      try {
+        const box = document.getElementById('dashFilters');
+        if (!box || !window._dash || window._dash.jenis !== 'kemo') return;
+        sisipkan(box, 'btn small');
+      } catch (e) { console.warn('serah terima online: tombol filter', e); }
+    };
+  }
+
+  // bar aksi (etiket yang dicentang)
+  const selBarAsli = window.updateSelBar;
+  if (typeof selBarAsli === 'function') {
+    window.updateSelBar = function () {
+      selBarAsli.apply(this, arguments);
+      try {
+        const bar = document.getElementById('selBar');
+        if (!bar || bar.classList.contains('hidden')) return;
+        if (window._dash && window._dash.jenis === 'obat') return;
+        sisipkan(bar.querySelector('.sel-actions'), 'btn');
+      } catch (e) { console.warn('serah terima online: tombol pilihan', e); }
+    };
+  }
+
+  // Bila dashboard sudah sempat tergambar, gambar ulang bagian yang diberi tombol.
+  try {
+    if (typeof CURRENT_ROUTE !== 'undefined' && CURRENT_ROUTE === 'dashboard' && document.getElementById('dashFilters')) {
+      window.renderDashFilters();
+      if (typeof syncSelectionUI === 'function') syncSelectionUI();
+    }
+  } catch (e) { console.warn('serah terima online: gambar ulang', e); }
+})();
+
+/* ============================================================
+   3) PASANG TOMBOL di Daftar Etiket (kemo) TANPA mengubah js/app.js
+   Memakai pola "kait" yang sama dengan js/sitostatika.js: fungsi asli
+   dipanggil dulu, baru tombol ditambahkan. Aman bila dipanggil berulang.
+   ============================================================ */
+(function () {
+  function buatTombol(kelas) {
+    const b = document.createElement('button');
+    b.className = kelas;
+    b.setAttribute('data-st-online', '1');
+    b.textContent = '📲 Daftarkan ke Serah Terima Online';
+    b.title = 'Buat dokumen serah terima online + link untuk perawat (etiket yang dicentang, atau sesuai tanggal yang dipilih)';
+    b.onclick = () => daftarkanSerahTerimaOnline();
+    return b;
+  }
+  function pasang(container, kelas) {
+    if (!container || container.querySelector('[data-st-online]')) return;
+    const ref = Array.from(container.querySelectorAll('button')).find(b => /Bukti Serah Terima/i.test(b.textContent));
+    const tombol = buatTombol(kelas);
+    if (ref) ref.insertAdjacentElement('afterend', tombol); else container.appendChild(tombol);
+  }
+  const kemo = () => window._dash && window._dash.jenis === 'kemo';
+
+  // bar filter tanggal
+  if (typeof window.renderDashFilters === 'function') {
+    const filtersAsli = window.renderDashFilters;
+    window.renderDashFilters = function () {
+      filtersAsli.apply(this, arguments);
+      try { if (kemo()) pasang(document.getElementById('dashFilters'), 'btn small'); }
+      catch (e) { console.warn('serah terima online: tombol filter', e); }
+    };
+  }
+  // bar aksi (etiket yang dicentang)
+  if (typeof window.updateSelBar === 'function') {
+    const selBarAsli = window.updateSelBar;
+    window.updateSelBar = function () {
+      selBarAsli.apply(this, arguments);
+      try {
+        const bar = document.getElementById('selBar');
+        if (!bar || bar.classList.contains('hidden') || !kemo()) return;
+        pasang(bar.querySelector('.sel-actions'), 'btn');
+      } catch (e) { console.warn('serah terima online: tombol pilihan', e); }
+    };
+  }
+  // bila Daftar Etiket sudah sempat tergambar sebelum file ini dimuat
+  try {
+    if (CURRENT_ROUTE === 'dashboard' && document.getElementById('dashFilters')) {
+      window.renderDashFilters();
+      if (typeof syncSelectionUI === 'function') syncSelectionUI();
+    }
+  } catch (e) { console.warn('serah terima online: gambar ulang', e); }
+})();
