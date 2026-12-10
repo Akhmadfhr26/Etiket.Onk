@@ -279,7 +279,7 @@ tr.row-etiket td:nth-child(2){padding-left:46px;}
 .st-linkbox{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);}
 
 /* ---------- Serah Terima Online: tampilan Farmasi (menu per tanggal) ---------- */
-.st-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0 8px;}
+.st-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin:12px 0 8px;}
 .st-stat{border:1px solid var(--border);border-radius:14px;padding:10px 12px;text-align:center;background:#fff;}
 .st-stat b{display:block;font-size:28px;line-height:1.1;}
 .st-stat span{font-size:12px;color:var(--muted);font-weight:600;}
@@ -297,3 +297,16 @@ tr.row-etiket td:nth-child(2){padding-left:46px;}
 .st-date{width:auto !important;min-width:160px;max-width:190px;}
 .st-ruang{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:14px 2px 6px;}
 .st-linkdet summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--accent);}
+
+/* ---------- Dispensing & Dikembalikan ---------- */
+.pill.info{background:#e6f1fb;color:#1d6fb8;} .pill.bad{background:#fdecea;color:#b42318;}
+.msg.bad{background:#fdecea;color:#b42318;font-weight:600;padding:10px 12px;border-radius:12px;}
+.st-stat.disp b{color:#1d6fb8;} .st-stat.disp{background:#f1f7fd;border-color:#c9def3;}
+.st-stat.kembali b{color:#b42318;} .st-stat.kembali{background:#fff3f1;border-color:#f3c4bf;}
+.st-prog .p-disp{background:#7fb2e5;}
+.st-card.s-dispensing{border-left-color:#3b8fd9;} .st-card.s-kembali{border-left-color:#d92d20;background:#fffafa;}
+.st-card.s-belum{border-left-color:#c9d3ce;}
+.st-card.st-fokus{box-shadow:0 0 0 3px rgba(59,143,217,.45);transition:box-shadow .3s;}
+.st-item{flex-wrap:wrap;}
+.st-kembali{width:100%;margin-top:6px;padding:8px 10px;border-radius:10px;background:#fdecea;color:#7a1d14;font-size:13px;}
+.st-badge{margin-left:auto;background:#d92d20;color:#fff;border-radius:999px;font-size:11px;font-weight:800;min-width:20px;height:20px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;}

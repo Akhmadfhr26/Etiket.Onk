@@ -77,6 +77,21 @@
   .ok-box{ text-align:right; font-size:12px; color:var(--accent-dark); font-weight:700; white-space:nowrap; }
   .ok-box small{ display:block; color:var(--muted); font-weight:400; }
   .pending-box{ font-size:12px; color:var(--muted); }
+  .acts{ display:flex; flex-direction:column; gap:6px; align-items:stretch; }
+  .btn.retur{ background:transparent; color:var(--err); border:1.5px solid var(--err); min-height:40px !important; font-size:14px !important; }
+  .pasien.kembali{ border-color:var(--err); border-width:2px; }
+  .pasien.kembali .ph{ background:var(--err-bg); }
+  .pasien.kembali .ph .st{ color:var(--err); }
+  .item.balik{ background:var(--err-bg); flex-wrap:wrap; }
+  .balik-box{ width:100%; color:var(--err); font-size:13.5px; }
+  .balik-box b{ font-size:14.5px; }
+  .ovl{ position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:30; display:flex; align-items:flex-end; justify-content:center; }
+  .sheet{ background:var(--panel); width:100%; max-width:560px; border-radius:20px 20px 0 0; padding:18px 16px 22px; max-height:92vh; overflow:auto; }
+  .alasan{ display:flex; align-items:center; gap:10px; padding:12px 12px; border:1.5px solid var(--border); border-radius:12px; margin-top:8px; cursor:pointer; font-weight:600; }
+  .alasan input{ width:20px; height:20px; accent-color:var(--err); flex:none; }
+  .alasan.on{ border-color:var(--err); background:var(--err-bg); }
+  textarea{ width:100%; padding:12px 14px; border:1px solid var(--border); border-radius:12px; background:var(--bg); color:var(--text); font-family:inherit; font-size:15px; min-height:74px; resize:vertical; }
+  .btn.danger{ background:var(--err); }
   @media (max-width:420px){ .item{ flex-direction:column; align-items:stretch; } .ok-box{ text-align:left; } }
 </style>
 </head>
@@ -114,6 +129,23 @@
   </div>
 </div>
 
+<!-- Jendela: kembalikan sediaan tidak sesuai -->
+<div id="ovlRetur" class="ovl hidden">
+  <div class="sheet">
+    <h1 style="font-size:17px;">↩ Kembalikan ke Farmasi</h1>
+    <div class="sub" id="rtInfo" style="margin-top:4px;"></div>
+    <div id="rtAlasan"></div>
+    <label for="rtCatatan" id="rtCatLabel">Catatan (opsional)</label>
+    <textarea id="rtCatatan" maxlength="300" placeholder="Jelaskan singkat apa yang tidak sesuai"></textarea>
+    <div id="rtMsg" style="margin-top:8px;"></div>
+    <div style="display:flex;gap:10px;margin-top:12px;">
+      <button class="btn ghost" style="flex:1;" onclick="tutupRetur()">Batal</button>
+      <button class="btn danger" style="flex:2;" id="rtKirim" onclick="kirimRetur()">Kembalikan sediaan</button>
+    </div>
+    <div class="sub" style="margin-top:8px;">Farmasi akan diberi tahu dan menyiapkan ulang. Sediaan ini tidak dihitung sebagai diterima.</div>
+  </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="js/supabaseClient.js"></script>
 <script>
@@ -129,6 +161,10 @@ let nama = '';           // nama perawat aktif
 let sibuk = false;       // mencegah klik ganda
 let timer = null;
 const BUKA = new Set();  // kunci pasien selesai yang dibuka manual
+const ALASAN = [['salah_pasien','Salah pasien'],['salah_obat','Salah obat'],['salah_dosis','Salah dosis'],
+                ['kemasan_rusak','Kemasan rusak / bocor'],['label_tidak_sesuai','Label tidak sesuai'],['lainnya','Lainnya']];
+const ALASAN_LBL = Object.fromEntries(ALASAN);
+let RT_ITEM = null, RT_ALASAN = null;
 
 const $ = id => document.getElementById(id);
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -198,39 +234,48 @@ function kelompok(){
 
 function gambar(){
   const items = DOK.items || [];
-  const n = items.length, ok = items.filter(i => i.diterima_at).length;
+  const kembali = items.filter(i => i.dikembalikan_at && !i.diterima_at).length;
+  const n = items.length - kembali, ok = items.filter(i => i.diterima_at).length;   // n = yang harus diterima
   const aktif = DOK.status === 'aktif';
   $('tglLabel').textContent = fmtTgl(DOK.tanggal);
   $('barFill').style.width = (n ? Math.round(ok / n * 100) : 0) + '%';
-  $('progLabel').textContent = ok + ' dari ' + n + ' sediaan yang diserahkan sudah diterima';
+  $('progLabel').textContent = ok + ' dari ' + n + ' sediaan yang diserahkan sudah diterima' + (kembali ? ' · ' + kembali + ' dikembalikan ke Farmasi' : '');
   pesan('', '');
-  if (n === 0) pesan('warn', 'Belum ada sediaan yang diserahkan Farmasi. Halaman ini diperbarui otomatis; sediaan akan muncul setelah Farmasi menyerahkannya.');
-  else if (ok === n) pesan('ok', '✓ Semua sediaan yang sudah diserahkan telah diterima. Bila Farmasi menyerahkan sediaan lagi, daftar ini bertambah otomatis.');
+  if (n === 0 && kembali > 0) pesan('warn', kembali + ' sediaan dikembalikan ke Farmasi. Farmasi akan menyiapkan ulang; sediaan akan muncul lagi setelah diserahkan.');
+  else if (n === 0) pesan('warn', 'Belum ada sediaan yang diserahkan Farmasi. Halaman ini diperbarui otomatis; sediaan akan muncul setelah Farmasi menyerahkannya.');
+  else if (ok === n && n > 0) pesan('ok', '✓ Semua sediaan yang sudah diserahkan telah diterima. Bila Farmasi menyerahkan sediaan lagi, daftar ini bertambah otomatis.');
   else if (!aktif) pesan('warn', 'Dokumen ini sudah ditutup oleh Farmasi. Sediaan yang belum diterima tidak dapat dicentang lagi.');
 
   $('bulkDok').innerHTML = (aktif && n - ok > 0)
     ? `<button class="btn full bulk" style="margin-top:0;" data-bulk="all">✓ Terima semua yang belum (${n - ok})</button>` : '';
 
   // pasien yang masih menunggu di atas, yang sudah selesai di bawah (ringkas)
-  const grup = kelompok().map(g => ({ g, sisa: g.items.filter(x => !x.diterima_at).length }));
-  grup.sort((a, b) => ((a.sisa === 0) - (b.sisa === 0)));
-  $('daftar').innerHTML = grup.map(({ g, sisa }, i) => {
-    const gN = g.items.length, gOk = gN - sisa, key = String(g.rm || g.pasien || '-');
-    const selesai = sisa === 0, terbuka = !selesai || BUKA.has(key);
+  const menunggu = x => !x.diterima_at && !x.dikembalikan_at;
+  const grup = kelompok().map(g => ({ g, sisa: g.items.filter(menunggu).length, balik: g.items.filter(x => x.dikembalikan_at && !x.diterima_at).length }));
+  const urut = o => o.sisa > 0 ? 0 : (o.balik > 0 ? 1 : 2);
+  grup.sort((a, b) => urut(a) - urut(b));
+  $('daftar').innerHTML = grup.map(({ g, sisa, balik }, i) => {
+    const gN = g.items.length - balik, gOk = g.items.filter(x => x.diterima_at).length, key = String(g.rm || g.pasien || '-');
+    const selesai = sisa === 0 && balik === 0, terbuka = !selesai || BUKA.has(key);
     const ph = `<div class="ph" ${selesai ? `data-toggle="${esc(key)}"` : ''}>
         <div class="nm">${i + 1}. ${esc(g.pasien)}<small>No. RM ${esc(g.rm || '-')}${g.ruang ? ' · Ruang ' + esc(g.ruang) : ''}</small></div>
         ${selesai ? `<span class="st">✓ Selesai (${gN}) ${terbuka ? '▴' : '▾'}</span>`
-                  : `<span class="st">⏳ ${gOk}/${gN} diterima</span>`}
+                  : (sisa === 0 ? `<span class="st">↩ ${balik} dikembalikan</span>`
+                                : `<span class="st">⏳ ${gOk}/${gN} diterima${balik ? ' · ↩ ' + balik : ''}</span>`)}
         ${aktif && sisa > 0 && gN > 1 ? `<button class="btn small" data-bulk="pasien">Terima semua (${sisa})</button>` : ''}
       </div>`;
-    const isi = terbuka ? g.items.map(it => `<div class="item ${it.diterima_at ? 'sudah' : ''}">
+    const isi = terbuka ? g.items.map(it => it.dikembalikan_at && !it.diterima_at ? `<div class="item balik">
+        <div class="d">${it.hari_ke ? `<span class="tag">H-${esc(it.hari_ke)}</span>` : ''}<span class="obat">${esc(it.obat)}</span></div>
+        <div class="balik-box">↩ <b>Dikembalikan ke Farmasi</b> · ${esc(ALASAN_LBL[it.alasan_kembali] || it.alasan_kembali || '')}${it.catatan_kembali ? ' — “' + esc(it.catatan_kembali) + '”' : ''}
+          <div class="meta">oleh ${esc(it.dikembalikan_oleh || '-')} · ${esc(fmtJam(it.dikembalikan_at))} · menunggu Farmasi menyiapkan ulang</div></div>
+      </div>` : `<div class="item ${it.diterima_at ? 'sudah' : ''}">
         <div class="d">${it.hari_ke ? `<span class="tag">H-${esc(it.hari_ke)}</span>` : ''}<span class="obat">${esc(it.obat)}</span>
           <div class="meta">${esc(it.pelarut || '')}${it.pelarut && it.bud ? ' · ' : ''}${it.bud ? 'BUD: ' + esc(it.bud) : ''}</div></div>
         ${it.diterima_at
           ? `<div class="ok-box">✓ ${esc(it.diterima_oleh || '')}<small>${esc(fmtJam(it.diterima_at))}</small></div>`
-          : (aktif ? `<button class="btn" data-item="${esc(it.id)}">✓ Diterima</button>` : `<span class="pending-box">belum diterima</span>`)}
+          : (aktif ? `<div class="acts"><button class="btn" data-item="${esc(it.id)}">✓ Diterima</button><button class="btn retur" data-retur="${esc(it.id)}">↩ Tidak sesuai</button></div>` : `<span class="pending-box">belum diterima</span>`)}
       </div>`).join('') : '';
-    return `<div class="pasien ${selesai ? 'done' : 'tunggu'}" data-ids="${esc(g.items.map(x => x.id).join(','))}">${ph}${isi}</div>`;
+    return `<div class="pasien ${selesai ? 'done' : (sisa === 0 ? 'kembali' : 'tunggu')}" data-ids="${esc(g.items.map(x => x.id).join(','))}">${ph}${isi}</div>`;
   }).join('');
 }
 
@@ -239,7 +284,7 @@ async function kirim(ids){
   if (sibuk || !ids.length) return;
   if (nama.length < 2) { tampilNama(); return; }
   sibuk = true; pesan('', '');
-  document.querySelectorAll('button[data-item],button[data-bulk]').forEach(b => b.disabled = true);
+  document.querySelectorAll('button[data-item],button[data-bulk],button[data-retur]').forEach(b => b.disabled = true);
   try {
     const { data, error } = await supabase.rpc('terima_serah_terima', { p_token: TOKEN, p_item_ids: ids, p_nama: nama });
     if (error) throw error;
@@ -265,9 +310,11 @@ async function kirim(ids){
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-toggle]');
   if (t && !e.target.closest('button')) { const k = t.dataset.toggle; if (BUKA.has(k)) BUKA.delete(k); else BUKA.add(k); if (DOK) gambar(); return; }
+  const r = e.target.closest('button[data-retur]');
+  if (r && !r.disabled && DOK) return bukaRetur(r.dataset.retur);
   const b = e.target.closest('button[data-item],button[data-bulk]');
   if (!b || b.disabled || !DOK) return;
-  const pending = DOK.items.filter(i => !i.diterima_at);
+  const pending = DOK.items.filter(i => !i.diterima_at && !i.dikembalikan_at);
   if (b.dataset.item) return kirim([b.dataset.item]);
   let ids;
   if (b.dataset.bulk === 'pasien') {
@@ -278,6 +325,52 @@ document.addEventListener('click', e => {
   if (!confirm('Tandai ' + ids.length + ' sediaan sebagai DITERIMA atas nama "' + nama + '"?\nTindakan ini tidak dapat dibatalkan.')) return;
   kirim(ids);
 });
+
+/* ---------------- kembalikan (tidak sesuai) ---------------- */
+function bukaRetur(id){
+  if (sibuk || !DOK) return;
+  if (nama.length < 2) { tampilNama(); return; }
+  const it = (DOK.items || []).find(x => x.id === id); if (!it) return;
+  RT_ITEM = it; RT_ALASAN = null;
+  $('rtInfo').innerHTML = '<b>' + esc(it.pasien) + '</b> · ' + esc(it.obat);
+  $('rtAlasan').innerHTML = ALASAN.map(([k, l]) => `<label class="alasan" data-k="${k}"><input type="radio" name="rtA" value="${k}"><span>${esc(l)}</span></label>`).join('');
+  $('rtCatatan').value = ''; $('rtMsg').innerHTML = ''; $('rtCatLabel').textContent = 'Catatan (opsional)';
+  $('rtKirim').disabled = false;
+  $('ovlRetur').classList.remove('hidden');
+}
+function tutupRetur(){ $('ovlRetur').classList.add('hidden'); RT_ITEM = null; }
+document.addEventListener('change', e => {
+  if (e.target.name !== 'rtA') return;
+  RT_ALASAN = e.target.value;
+  document.querySelectorAll('#rtAlasan .alasan').forEach(l => l.classList.toggle('on', l.dataset.k === RT_ALASAN));
+  $('rtCatLabel').textContent = RT_ALASAN === 'lainnya' ? 'Catatan (wajib untuk "Lainnya")' : 'Catatan (opsional)';
+});
+async function kirimRetur(){
+  if (sibuk || !RT_ITEM) return;
+  const cat = $('rtCatatan').value.trim();
+  if (!RT_ALASAN) { $('rtMsg').innerHTML = '<div class="msg err">Pilih alasan pengembalian.</div>'; return; }
+  if (RT_ALASAN === 'lainnya' && cat.length < 3) { $('rtMsg').innerHTML = '<div class="msg err">Isi catatan untuk alasan “Lainnya”.</div>'; $('rtCatatan').focus(); return; }
+  sibuk = true; $('rtKirim').disabled = true; $('rtMsg').innerHTML = '';
+  try {
+    const { data, error } = await supabase.rpc('kembalikan_serah_terima', { p_token: TOKEN, p_item_id: RT_ITEM.id, p_alasan: RT_ALASAN, p_catatan: cat, p_nama: nama });
+    if (error) throw error;
+    if (!data || !data.ok) {
+      const e = data && data.error;
+      if (['tidak_ditemukan', 'dibatalkan', 'kedaluwarsa'].includes(e)) { tutupRetur(); layarStatus(e); return; }
+      const t = { sudah_diterima: 'Sediaan ini sudah diterima, tidak bisa dikembalikan.', sudah_dikembalikan: 'Sediaan ini sudah dikembalikan sebelumnya.',
+                  selesai: 'Dokumen sudah ditutup oleh Farmasi.', item_tidak_valid: 'Sediaan tidak valid atau belum diserahkan.',
+                  catatan_wajib: 'Isi catatan untuk alasan “Lainnya”.', nama_wajib: 'Nama wajib diisi.' }[e] || 'Permintaan tidak dapat diproses.';
+      $('rtMsg').innerHTML = '<div class="msg err">' + esc(t) + '</div>';
+      $('rtKirim').disabled = false; await ambil(true); return;
+    }
+    tutupRetur();
+    await ambil(true);
+    pesan('ok', '↩ Sediaan dikembalikan ke Farmasi. Farmasi akan menyiapkan ulang.');
+  } catch (e) {
+    $('rtMsg').innerHTML = '<div class="msg err">Gagal mengirim: ' + esc(e.message || e) + '. Coba lagi.</div>';
+    $('rtKirim').disabled = false;
+  } finally { sibuk = false; if (DOK) { const m = $('pesan').innerHTML; gambar(); if (m && /dikembalikan ke Farmasi\./.test(m)) $('pesan').innerHTML = m; } }
+}
 
 /* ---------------- mulai ---------------- */
 (function init(){
