@@ -429,7 +429,7 @@
         '<td>' + t.obat.length + ' baris: ' + esc(Array.from(new Set(t.obat.filter(o => o.jenis === 'kemo').map(o => o.nama_obat))).join(', ')) + '</td>' +
         '<td>' + (t.siklus_default ? t.siklus_default + '×' : '') + (t.interval_hari ? ' / ' + t.interval_hari + ' hari' : '') + '</td>' +
         '<td>' + (t.aktif ? '<span class="pill ok">Aktif</span>' : '<span class="pill off">Nonaktif</span>') + '</td>' +
-        '<td style="white-space:nowrap"><button class="btn secondary small" onclick="PK.tplBuka(\'' + t.id + '\')">' + (w ? '✏️ Buka' : '👁 Lihat') + '</button>' +
+        '<td style="white-space:nowrap"><button class="btn secondary small" title="Tampilan cetak PDF dengan dosis dikosongkan" onclick="PK.previewTemplate(\'' + t.id + '\')">📄 Preview</button> <button class="btn secondary small" onclick="PK.tplBuka(\'' + t.id + '\')">' + (w ? '✏️ Buka' : '👁 Lihat') + '</button>' +
         (w ? ' <button class="btn ghost small" onclick="PK.tplSalin(\'' + t.id + '\')">⧉ Salin</button> <button class="btn ghost small" onclick="PK.tplAktif(\'' + t.id + '\',' + (!t.aktif) + ')">' + (t.aktif ? 'Nonaktifkan' : 'Aktifkan') + '</button>' : '') + '</td></tr>').join('') ||
         '<tr><td colspan="6" class="muted">Belum ada template.</td></tr>') +
       '</tbody></table></div></div>';
@@ -453,6 +453,7 @@
       '<p class="hint" style="margin:0 0 10px">Isi berurutan sesuai pemberian: <b>1 Sebelum terapi</b> (premedikasi, hidrasi) → <b>2 Terapi</b> → <b>3 Setelah terapi</b> (postmedikasi) → <b>4 Obat pulang</b>. Hasil di form pasien, jadwal, dan cetak PDF otomatis mengikuti urutan ini.</p>' +
       '<div id="tplEditorBox">' + editorHtml('tpl') + '</div></div>' +
       '<div class="card pk-actions">' + (w ? '<button class="btn" onclick="PK.tplSimpan()">💾 Simpan template</button>' : '') +
+      '<button class="btn secondary" title="Tampilan cetak PDF dengan dosis dikosongkan; belum perlu disimpan" onclick="PK.previewTemplate()">📄 Preview hasil cetak</button>' +
       '<button class="btn ghost" onclick="navigate(\'pk_template\')">' + (w ? 'Batal' : 'Kembali') + '</button></div>';
     if (!w) content.querySelectorAll('#tplEditorBox input, #tplEditorBox select, #tplEditorBox button').forEach(e => e.disabled = true);
   }
@@ -1158,6 +1159,27 @@
         { siklus_ke: num($('jd_siklus').value) || (j ? j.siklus_ke : ''), tanggal: $('jd_tgl').value, bb: ctx.bb, tb: ctx.tb, kreatinin: ctx.kr, bsa: ctx.bsa, metode_bsa: ctx.metode, gfr: ctx.gfr,
           catatan: $('jd_cat').value.trim() || null, diinput_nama: j ? j.diinput_nama : S.nama, verifikasi_nama: j ? j.verifikasi_nama : null, verifikasi_at: j ? j.verifikasi_at : null },
         rows, j ? j.status : 'terjadwal')]);
+    },
+    // Preview template: halaman cetak yang SAMA dengan PDF, tetapi identitas pasien & dosis dikosongkan.
+    // id diberikan -> dari daftar template; tanpa id -> dari form yang sedang dibuka (belum perlu disimpan).
+    previewTemplate(id) {
+      const msg = $('tplMsg');
+      let nama, dx, siklus, interval, catatan, rows;
+      if (id) {
+        const t = S.tplList.find(x => x.id === id); if (!t) return;
+        nama = t.nama; dx = t.diagnosa_umum; siklus = t.siklus_default; interval = t.interval_hari; catatan = t.catatan;
+        rows = urutFase((t.obat || []).map(dariDb));
+      } else {
+        nama = ($('tp_nama').value || '').trim(); dx = $('tp_dx').value.trim(); siklus = $('tp_siklus').value; interval = $('tp_interval').value; catatan = $('tp_catatan').value.trim();
+        rows = urutFase(S.ed.tpl.rows);
+      }
+      rows = rows.filter(r => (r.nama_obat || '').trim()).map(r => Object.assign({}, r, { dosis_hitung: null, dosis_final: null, dosis_manual: false }));
+      if (!rows.length) return toast(msg, 'warn', 'Tambahkan minimal satu obat (dengan nama) agar preview bisa dibuat.');
+      bukaReview([dReview(
+        { no_rm: '', nama: '', tanggal_lahir: null, jk: null, diagnosa: dx || null },
+        { nama_regimen: nama || '(nama regimen belum diisi)', dokter_nama: '', siklus_total: num(siklus), interval_hari: num(interval), catatan: catatan || null },
+        { siklus_ke: '…', tanggal: null, bb: null, tb: null, kreatinin: null, bsa: null, metode_bsa: 'mosteller', gfr: null, catatan: null, diinput_nama: null, verifikasi_nama: null, verifikasi_at: null },
+        rows, 'terverifikasi')]); // 'terverifikasi' hanya agar stempel DRAFT tidak muncul pada preview kosong
     },
     reviewProtoDetail() {
       const pr = S.protoDetail, rows = S.ed.proto.rows;
