@@ -281,7 +281,9 @@ function halaman(D){
     ? 'Dosis diverifikasi di sistem oleh <b>' + esc(S.verifikasi_nama) + '</b>' + (S.verifikasi_at ? ' pada ' + esc(tglWaktu(S.verifikasi_at)) : '') + '.'
     : '';
 
-  const jejak = D.sumber === 'arsip'
+  const jejak = D.sumber === 'review'
+    ? 'Review dari form (belum tentu tersimpan) · dicetak ' + esc(tglWaktu(new Date())) + '.'
+    : D.sumber === 'arsip'
     ? 'Salinan arsip · siklus ditandai selesai ' + esc(tglWaktu(D.diarsipkan_at)) + (D.selesai_nama ? ' oleh ' + esc(D.selesai_nama) : '') + ' · dicetak ' + esc(tglWaktu(new Date())) + '.'
     : 'Data terkini (belum diarsipkan) · dicetak ' + esc(tglWaktu(new Date())) + '.';
 
@@ -346,6 +348,17 @@ async function main(){
   if (!sess || !sess.session) { root.innerHTML = '<div class="empty-note">Sesi login tidak ditemukan. Buka aplikasi, login, lalu klik tombol PDF lagi.</div>'; return; }
 
   const q = new URLSearchParams(location.search);
+  const rv = q.get('review');
+  if (rv) {
+    let daftar = null;
+    try { daftar = JSON.parse(localStorage.getItem(rv) || 'null'); } catch (e) {}
+    if (!daftar || !daftar.length) { root.innerHTML = '<div class="empty-note">Data review tidak ditemukan atau sudah kedaluwarsa. Tutup tab ini lalu klik <b>Review protokol</b> lagi.</div>'; return; }
+    root.innerHTML = daftar.map(halaman).join('');
+    $('info').textContent = 'REVIEW dari form — tampilan sama dengan hasil cetak; data belum tentu tersimpan.';
+    const d = daftar[0];
+    document.title = 'Review protokol ' + ((d.protokol || {}).nama_regimen || '') + ' - ' + ((d.pasien || {}).nama || '');
+    return;
+  }
   let ids = (q.get('jadwal') || '').split(',').map(s => s.trim()).filter(Boolean);
   const idP = q.get('protokol');
   if (!ids.length && idP) {
