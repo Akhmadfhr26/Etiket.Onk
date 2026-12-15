@@ -77,6 +77,7 @@
   /* ---------- cara pemberian ---------- */
   .hari { break-inside: avoid; page-break-inside: avoid; margin-bottom: 2mm; }
   .hari .jdl { font-weight: bold; text-decoration: underline; margin: 1.5mm 0 0.8mm; }
+  .hari .fase { font-style: italic; color: #333; margin: 1mm 0 0.4mm; }
   ol.langkah { margin: 0; padding-left: 6mm; }
   ol.langkah li { margin-bottom: 0.7mm; line-height: 1.3; }
   ol.langkah .cat { color: #444; font-style: italic; }
@@ -134,6 +135,14 @@ const KOP = {
 };
 const KOTA = 'Tenggarong';
 const JENIS = { kemo: 'Kemo', suportif: 'Suportif', premedikasi: 'Premedikasi', postmedikasi: 'Postmedikasi', hidrasi: 'Hidrasi', obat_pulang: 'Obat pulang' };
+
+/* ---------- urutan tahap: sebelum terapi -> terapi -> setelah terapi ---------- */
+const FASE_P = [
+  { judul: 'Sebelum terapi', jenis: ['premedikasi', 'hidrasi'] },
+  { judul: 'Terapi', jenis: ['kemo', 'suportif'] },
+  { judul: 'Setelah terapi', jenis: ['postmedikasi'] }
+];
+function faseIdx(j){ const i = FASE_P.findIndex(f => f.jenis.indexOf(j) >= 0); return i < 0 ? 1 : i; }
 
 /* ---------- helper ---------- */
 const $ = id => document.getElementById(id);
@@ -223,7 +232,7 @@ function langkahTxt(r){
 
 /* ---------- satu halaman ---------- */
 function halaman(D){
-  const P = D.pasien, R = D.protokol, S = D.siklus, rows = (D.obat || []).slice().sort((a,b) => (a.urutan||0) - (b.urutan||0));
+  const P = D.pasien, R = D.protokol, S = D.siklus, rows = (D.obat || []).map((r, i) => ({ r, i })).sort((a,b) => faseIdx(a.r.jenis) - faseIdx(b.r.jenis) || (a.r.urutan||0) - (b.r.urutan||0) || a.i - b.i).map(x => x.r);
   const umur = umurTh(P.tanggal_lahir, S.tanggal);
   const jk = P.jk === 'L' ? 'Laki-laki' : P.jk === 'P' ? 'Perempuan' : '';
   const metode = S.metode_bsa === 'dubois' ? 'Du Bois' : 'Mosteller';
@@ -248,10 +257,18 @@ function halaman(D){
   // cara pemberian per hari (semua jenis kecuali obat pulang)
   const perHari = rows.filter(r => r.jenis !== 'obat_pulang');
   const hariSet = Array.from(new Set(perHari.flatMap(r => hariList(r.hari)))).sort((a,b) => a-b);
-  const cara = hariSet.map(h =>
-    '<div class="hari"><div class="jdl">Hari ' + h + '</div><ol class="langkah">' +
-    perHari.filter(r => hariList(r.hari).includes(h)).map(r => '<li>' + (r.jenis !== 'kemo' && r.jenis !== 'suportif' ? '<span class="kecil">[' + esc(JENIS[r.jenis] || r.jenis) + ']</span> ' : '') + langkahTxt(r) + '</li>').join('') +
-    '</ol></div>').join('');
+  const cara = hariSet.map(h => {
+    const hr = perHari.filter(r => hariList(r.hari).includes(h));
+    let n = 0;
+    const blok = FASE_P.map((f, fi) => {
+      const g = hr.filter(r => faseIdx(r.jenis) === fi);
+      if (!g.length) return '';
+      const start = n + 1; n += g.length;
+      return '<div class="fase">' + f.judul + '</div><ol class="langkah" start="' + start + '">' +
+        g.map(r => '<li>' + (r.jenis === 'premedikasi' || r.jenis === 'hidrasi' ? '<span class="kecil">[' + esc(JENIS[r.jenis] || r.jenis) + ']</span> ' : '') + langkahTxt(r) + '</li>').join('') + '</ol>';
+    }).join('');
+    return '<div class="hari"><div class="jdl">Hari ' + h + '</div>' + blok + '</div>';
+  }).join('');
 
   const pulang = rows.filter(r => r.jenis === 'obat_pulang');
   const blokPulang = pulang.length
@@ -303,7 +320,7 @@ function halaman(D){
     ${cara || '<div class="kecil">—</div>'}
     ${blokPulang}
 
-    ${R.catatan ? '<h3>Catatan protokol (premedikasi, hidrasi, obat pulang)</h3><div class="teks">' + esc(R.catatan) + '</div>' : ''}
+    ${R.catatan ? '<h3>Catatan protokol</h3><div class="teks">' + esc(R.catatan) + '</div>' : ''}
     ${S.catatan ? '<h3>Catatan siklus</h3><div class="teks">' + esc(S.catatan) + '</div>' : ''}
     ${infoSiklus ? '<div style="margin-top:3mm">' + esc(infoSiklus) + '.</div>' : ''}
 
