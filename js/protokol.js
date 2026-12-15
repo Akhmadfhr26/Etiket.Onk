@@ -499,12 +499,12 @@
     ]);
     if (p.error) { content.innerHTML = pesanSkema(p.error); return; }
     const pr = p.data, rows = urutFase((o.data || []).map(dariDb)), jd = j.data || [];
-    S.ed.proto.rows = rows;
+    S.ed.proto.rows = rows; S.protoDetail = pr;
     content.innerHTML =
       '<div id="pkMsg"></div>' +
       '<div class="card"><div class="pk-actions" style="justify-content:space-between"><h2 style="margin:0">' + esc(pr.nama_pasien) + ' <span class="muted" style="font-weight:500">· ' + esc(pr.no_rm) + '</span></h2>' +
       '<div class="pk-actions">' + (bolehPerawat() && pr.status === 'aktif' ? '<button class="btn" onclick="PK.jadwalBaru(\'' + pr.id + '\')">🗓️ Jadwalkan siklus</button>' : '') +
-      (jd.some(x => x.status !== 'dibatalkan') ? '<button class="btn secondary" title="PDF semua siklus pasien ini" onclick="PK.pdfProtokol(\'' + pr.id + '\')">📄 PDF semua siklus</button>' : '') +
+      (jd.some(x => x.status !== 'dibatalkan') ? '<button class="btn secondary" title="PDF semua siklus pasien ini" onclick="PK.pdfProtokol(\'' + pr.id + '\')">📄 PDF semua siklus</button>' : '<button class="btn secondary" title="Tampilan cetak protokol (belum ada data siklus)" onclick="PK.reviewProtoDetail()">👁 Review protokol</button>') +
       (bolehDokter() ? '<button class="btn secondary" onclick="PK.protoEdit(\'' + pr.id + '\')">✏️ Edit protokol</button>' : '') +
       '<button class="btn ghost" onclick="navigate(\'pk_protokol\')">Kembali</button></div></div>' +
       '<div class="row3" style="margin-top:12px"><div><label>Regimen</label><b>' + esc(pr.nama_regimen) + '</b></div><div><label>Diagnosa</label>' + esc(pr.diagnosa || '—') + '</div>' +
@@ -564,7 +564,7 @@
         '<label class="checkbox-inline" style="margin-top:10px"><input type="checkbox" id="pf_buatjadwal" checked> Buat jadwal siklus 1 dengan dosis di atas (langsung terverifikasi dokter)</label></div>') +
       '<details class="card pk-det" id="pfDetail"' + (editId ? ' open' : '') + '><summary>✏️ Ubah obat khusus pasien ini <span class="muted" style="font-weight:500;font-size:12.5px">(tambah / hapus / ubah obat, premedikasi, postmedikasi — tidak mengubah template)</span></summary>' +
       '<div style="margin-top:12px"><div id="pfEditorBox">' + editorHtml('proto') + '</div></div></details>' +
-      '<div class="card pk-actions"><button class="btn" onclick="PK.protoSimpan()">💾 Simpan</button><button class="btn ghost" onclick="navigate(\'pk_protokol\')">Batal</button></div>';
+      '<div class="card pk-actions"><button class="btn" onclick="PK.protoSimpan()">💾 Simpan</button><button class="btn secondary" onclick="PK.reviewProto()">👁 Review protokol</button><button class="btn ghost" onclick="navigate(\'pk_protokol\')">Batal</button></div>';
     if (!editId) protoHitung();
   }
 
@@ -736,6 +736,7 @@
       if (bolehPerawat()) b.push('<button class="btn" onclick="PK.jdSimpan(false)">💾 ' + (j ? 'Simpan data &amp; hitung ulang' : 'Simpan jadwal') + '</button>');
       if (bolehDokter()) b.push('<button class="btn" style="background:#0f766e" onclick="PK.jdSimpan(true)">✔ Simpan &amp; verifikasi dosis</button>');
     }
+    if (J.p || j) b.push('<button class="btn secondary" onclick="PK.reviewJadwal()">👁 Review protokol</button>');
     if (j) b.push('<button class="btn secondary" onclick="PK.pdfJadwal(\'' + j.id + '\')">📄 PDF protokol</button>');
     if (j && (st === 'terverifikasi' || st === 'menunggu_verifikasi')) b.push('<button class="btn secondary" onclick="PK.keEtiket(\'' + j.id + '\')">📥 Tarik ke Entri Etiket</button>');
     if (j && !J.kunci && bolehPerawat() && st === 'terverifikasi') b.push('<button class="btn ghost" onclick="PK.jdStatusSet(\'selesai\')">Tandai selesai</button>');
@@ -744,6 +745,25 @@
     el.innerHTML = b.join('') || '<span class="muted">Tampilan hanya-lihat.</span>';
   }
 
+
+  /* ============================================================
+     REVIEW PROTOKOL — memakai halaman cetak yang SAMA (print/protokol.html),
+     sehingga tampilan review identik dengan hasil cetak/PDF.
+     ============================================================ */
+  function obatReview(rows) {
+    return rows.map((r, i) => Object.assign(barisDb(r, i), { dosis_hitung: r.dosis_hitung, dosis_final: r.dosis_final, dosis_manual: !!r.dosis_manual }));
+  }
+  function bukaReview(daftar) {
+    try {
+      const now = Date.now(), key = 'pkReview_' + now + '_' + Math.random().toString(36).slice(2, 8);
+      Object.keys(localStorage).forEach(k => { if (k.indexOf('pkReview_') === 0 && now - Number(k.split('_')[1]) > 3600000) localStorage.removeItem(k); });
+      localStorage.setItem(key, JSON.stringify(daftar));
+      window.open('print/protokol.html?review=' + encodeURIComponent(key), '_blank');
+    } catch (e) { alert('Review tidak dapat dibuka: ' + (e && e.message || e)); }
+  }
+  function dReview(pasien, protokol, siklus, rows, status) {
+    return { sumber: 'review', status, pasien, protokol, siklus, obat: obatReview(rows) };
+  }
 
   /* ============================================================
      ARSIP PROTOKOL — siklus yang sudah dijalankan, PDF bisa dibuat kapan saja
@@ -1106,6 +1126,50 @@
       renderJadwalForm($('content'), { jadwalId: id });
     },
     keEtiket(id) { S.pendingEtiket = id; navigate('entri'); },
+
+    // --- review (sama dengan hasil cetak) ---
+    reviewProto() {
+      const E = S.ed.proto, msg = $('pfMsg');
+      E.rows = urutFase(E.rows);
+      const rm = $('pf_rm').value.trim(), nama = $('pf_nama').value.trim();
+      if (!rm || !nama) return toast(msg, 'warn', 'Isi No RM dan nama pasien terlebih dahulu.');
+      if (!E.rows.length) return toast(msg, 'warn', 'Pilih regimen terlebih dahulu.');
+      const ctx = protoCtx();
+      hitungSemua(E.rows, ctx);
+      const lengkap = ctx.bsa != null && E.rows.every(r => r.dosis_final != null || !r.ke_etiket);
+      const verif = !E.editId && $('pf_buatjadwal') && $('pf_buatjadwal').checked && lengkap;
+      bukaReview([dReview(
+        { no_rm: rm, nama, tanggal_lahir: $('pf_lahir').value || null, jk: $('pf_jk').value || null, diagnosa: $('pf_dx').value.trim() || null },
+        { nama_regimen: $('pf_regimen').value.trim(), dokter_nama: $('pf_dokter').value.trim() || S.nama, siklus_total: num($('pf_siklus').value), interval_hari: num($('pf_interval').value), catatan: $('pf_catatan').value.trim() || null },
+        { siklus_ke: E.editId ? '…' : 1, tanggal: ($('pf_tgl') && $('pf_tgl').value) || localDateKey(new Date()), bb: ctx.bb, tb: ctx.tb, kreatinin: ctx.kr, bsa: ctx.bsa, metode_bsa: ctx.metode, gfr: ctx.gfr,
+          catatan: null, diinput_nama: S.nama, verifikasi_nama: verif ? S.nama : null, verifikasi_at: verif ? new Date().toISOString() : null },
+        E.rows, verif ? 'terverifikasi' : 'terjadwal')]);
+    },
+    reviewJadwal() {
+      const J = S.jd, msg = $('jdMsg');
+      if (!J || !J.p) return toast(msg, 'warn', 'Pilih protokol pasien terlebih dahulu.');
+      // siklus yang sudah selesai: tampilkan salinan arsip yang sama persis dengan PDF
+      if (J.j && J.j.status === 'selesai') return PK.pdfJadwal(J.j.id);
+      const rows = S.ed.jd.rows, ctx = jdCtx(), p = J.p, j = J.j;
+      hitungSemua(rows, ctx);
+      bukaReview([dReview(
+        { no_rm: p.no_rm, nama: p.nama_pasien, tanggal_lahir: p.tanggal_lahir, jk: p.jenis_kelamin, diagnosa: p.diagnosa },
+        { nama_regimen: p.nama_regimen, dokter_nama: p.dokter_nama, siklus_total: p.siklus_total, interval_hari: p.interval_hari, catatan: p.catatan },
+        { siklus_ke: num($('jd_siklus').value) || (j ? j.siklus_ke : ''), tanggal: $('jd_tgl').value, bb: ctx.bb, tb: ctx.tb, kreatinin: ctx.kr, bsa: ctx.bsa, metode_bsa: ctx.metode, gfr: ctx.gfr,
+          catatan: $('jd_cat').value.trim() || null, diinput_nama: j ? j.diinput_nama : S.nama, verifikasi_nama: j ? j.verifikasi_nama : null, verifikasi_at: j ? j.verifikasi_at : null },
+        rows, j ? j.status : 'terjadwal')]);
+    },
+    reviewProtoDetail() {
+      const pr = S.protoDetail, rows = S.ed.proto.rows;
+      if (!pr) return;
+      const ctx = hitungCtx({ metode: 'mosteller' });
+      hitungSemua(rows, ctx);
+      bukaReview([dReview(
+        { no_rm: pr.no_rm, nama: pr.nama_pasien, tanggal_lahir: pr.tanggal_lahir, jk: pr.jenis_kelamin, diagnosa: pr.diagnosa },
+        { nama_regimen: pr.nama_regimen, dokter_nama: pr.dokter_nama, siklus_total: pr.siklus_total, interval_hari: pr.interval_hari, catatan: pr.catatan },
+        { siklus_ke: '…', tanggal: localDateKey(new Date()), bb: null, tb: null, kreatinin: null, bsa: null, metode_bsa: 'mosteller', gfr: null, catatan: null, diinput_nama: S.nama },
+        rows, 'terjadwal')]);
+    },
 
     // --- PDF & arsip ---
     pdfJadwal(id) { window.open('print/protokol.html?jadwal=' + encodeURIComponent(id), '_blank'); },
