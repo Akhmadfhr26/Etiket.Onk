@@ -282,10 +282,10 @@ begin
     insert into pk_template (nama, diagnosa_umum, catatan)
     values ('ICE', null,
       E'Ifosfamid + Carboplatin + Etoposide. Dosis ifosfamid pada lembar asal sempat dikoreksi (5000 -> 2000 mg/m2): periksa.\n'
-      E'H1: Tiamin 100 mg/8 jam; Hidrasi NaCl 500 mL 60 tpm; Granisetron 3 mg iv/24 jam; Difenhidramin 10 mg iv; Dexamethasone 10 mg iv; Rehidrasi NaCl 30 tpm.\n'
-      E'H2: Tiamin 100 mg/8 jam; Hidrasi NaCl 500 mL 60 tpm; Granisetron 3 mg/8 jam iv; Omeprazole 40 mg/12 jam; Difenhidramin 20 mg/12 jam; Dexamethasone 10 mg iv. Flush NaCl 100 mL antar obat. Total cairan 2500 mL/24 jam.\n'
-      E'H3: Tiamin 100 mg/8 jam; Hidrasi NaCl 500 mL 60 tpm; Granisetron 3 mg/8 jam iv; Difenhidramin 20 mg/12 jam; Dexamethasone 5 mg iv. Total cairan 2500 mL/24 jam.\n'
-      E'Obat pulang: Ondansetron tab 8 mg/8 jam p.o 5 hari; Metaneuron tab/8 jam p.o 5 hari.')
+      'H1: Tiamin 100 mg/8 jam; Hidrasi NaCl 500 mL 60 tpm; Granisetron 3 mg iv/24 jam; Difenhidramin 10 mg iv; Dexamethasone 10 mg iv; Rehidrasi NaCl 30 tpm.\n'
+      'H2: Tiamin 100 mg/8 jam; Hidrasi NaCl 500 mL 60 tpm; Granisetron 3 mg/8 jam iv; Omeprazole 40 mg/12 jam; Difenhidramin 20 mg/12 jam; Dexamethasone 10 mg iv. Flush NaCl 100 mL antar obat. Total cairan 2500 mL/24 jam.\n'
+      'H3: Tiamin 100 mg/8 jam; Hidrasi NaCl 500 mL 60 tpm; Granisetron 3 mg/8 jam iv; Difenhidramin 20 mg/12 jam; Dexamethasone 5 mg iv. Total cairan 2500 mL/24 jam.\n'
+      'Obat pulang: Ondansetron tab 8 mg/8 jam p.o 5 hari; Metaneuron tab/8 jam p.o 5 hari.')
     returning id into v_id;
     insert into pk_template_obat (template_id, urutan, hari, jenis, nama_obat, basis, nilai, ref_obat, pelarut, volume_ml, durasi_menit, cara, ke_etiket, catatan) values
       (v_id, 1, '1-3', 'kemo',     'Etoposid',    'mg_m2', 100,  null,       'NaCl 0,9%', 500,  60,   'Drip',   true, 'H1 lembar: 30-60 menit'),
@@ -301,9 +301,9 @@ begin
     insert into pk_template (nama, diagnosa_umum, siklus_default, interval_hari, catatan)
     values ('FOLFOX-4', 'Kanker kolorektal', 12, 14,
       E'Induksi sebelum long course radioterapi. Oksaliplatin hanya hari 1. Leukovorin bersamaan dengan oksaliplatin (konektor Y) pada hari 1.\n'
-      E'Hari 1: Hidrasi NaCl 500 mL habis 1 jam; Difenhidramin 20 mg; Ondansetron 8 mg/8 jam; Dexamethason 10 mg; Flush NaCl 50 mL sebelum 5-FU.\n'
-      E'Hari 2: Hidrasi NaCl 500 mL habis 1 jam; Difenhidramin 10 mg; Ondansetron 8 mg/8 jam; Dexamethason 10 mg; Flush NaCl 50 mL; Rehidrasi NaCl 2000 mL dalam 12 jam setelah semua obat selesai.\n'
-      E'Obat pulang: Ondansetron 8 mg/8 jam (3 hari); Mecobalamin 500 mcg/8 jam.')
+      'Hari 1: Hidrasi NaCl 500 mL habis 1 jam; Difenhidramin 20 mg; Ondansetron 8 mg/8 jam; Dexamethason 10 mg; Flush NaCl 50 mL sebelum 5-FU.\n'
+      'Hari 2: Hidrasi NaCl 500 mL habis 1 jam; Difenhidramin 10 mg; Ondansetron 8 mg/8 jam; Dexamethason 10 mg; Flush NaCl 50 mL; Rehidrasi NaCl 2000 mL dalam 12 jam setelah semua obat selesai.\n'
+      'Obat pulang: Ondansetron 8 mg/8 jam (3 hari); Mecobalamin 500 mcg/8 jam.')
     returning id into v_id;
     insert into pk_template_obat (template_id, urutan, hari, jenis, nama_obat, basis, nilai, pelarut, volume_ml, durasi_menit, cara, ke_etiket, catatan) values
       (v_id, 1, '1',   'kemo',     'Oksaliplatin',   'mg_m2', 85,  'D5%',       500, 120,  'Drip',  true, null),
@@ -317,7 +317,7 @@ begin
     insert into pk_template (nama, diagnosa_umum, catatan)
     values ('FEC', 'Kanker payudara',
       E'Premedikasi 15 menit sebelum kemoterapi: Difenhidramin 10 mg, Dexamethasone 5 mg, Omeprazole 40 mg, Granisetron 3 mg (inj). Postmedikasi 15 menit setelah kemoterapi: obat yang sama.\n'
-      E'Perhatikan: KU, keluhan, TTV, reaksi alergi, ekstravasasi. Setiap pergantian regimen/obat WAJIB flush NaCl 100 cc.')
+      'Perhatikan: KU, keluhan, TTV, reaksi alergi, ekstravasasi. Setiap pergantian regimen/obat WAJIB flush NaCl 100 cc.')
     returning id into v_id;
     insert into pk_template_obat (template_id, urutan, hari, jenis, nama_obat, basis, nilai, pelarut, volume_ml, durasi_menit, cara, ke_etiket) values
       (v_id, 1, '1', 'kemo', 'Siklofosfamid', 'mg_m2', 500, 'NaCl 0,9%', 500, 60, 'Drip', true),

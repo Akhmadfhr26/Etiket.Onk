@@ -2,7 +2,7 @@
    PROTOKOL KEMOTERAPI — js/protokol.js  (modul TAMBAHAN)
 
    Menambah 4 menu (+1 khusus admin) tanpa mengubah menu/skema/kode lama:
-     Protokol Kemoterapi · Jadwal Kemoterapi · Template Regimen · Peran Pengguna
+     Protokol Kemoterapi · Jadwal Kemoterapi · Template Regimen · Arsip Protokol · Peran Pengguna
    Peran:  dokter  -> tulis protokol & template, edit/verifikasi dosis
            perawat -> jadwalkan kemo, isi BB / TB / serum kreatinin
            farmasi -> hanya lihat, lalu "Tarik ke Entri Etiket"
@@ -33,7 +33,8 @@
   const S = {
     peran: 'farmasi', nama: '', userId: null, skemaAda: true,
     ed: { tpl: { rows: [] }, proto: { rows: [] }, jd: { rows: [] } },
-    f: { protoQ: '', protoStatus: 'aktif', jdDari: null, jdSampai: null, jdStatus: 'semua', jdQ: '' },
+    f: { protoQ: '', protoStatus: 'aktif', jdDari: null, jdSampai: null, jdStatus: 'semua', jdQ: '', arDari: null, arSampai: null, arStatus: 'selesai', arQ: '' },
+    arRows: [], arSel: new Set(),
     tplList: [], jd: null, pendingEtiket: null, uid: 0
   };
   const bolehDokter = () => S.peran === 'dokter' || S.peran === 'admin';
@@ -168,6 +169,8 @@
   }
   function pesanSkema(err) {
     const m = String((err && err.message) || err || '');
+    if (/selesai_at|selesai_nama|arsip/i.test(m) && /does not exist|schema cache|not find|42703|PGRST/i.test(m))
+      return '<div class="msg warn">Fitur arsip belum aktif. Jalankan <b>supabase/schema_protokol_arsip.sql</b> di Supabase &gt; SQL Editor, lalu muat ulang halaman.</div>';
     return /does not exist|schema cache|not find|PGRST20|42P01|42883/i.test(m)
       ? '<div class="msg warn">Tabel protokol belum ada. Jalankan <b>supabase/schema_protokol.sql</b> di Supabase &gt; SQL Editor, lalu muat ulang halaman.</div>'
       : '<div class="msg err">Gagal: ' + esc(m) + '</div>';
@@ -244,7 +247,7 @@
     const nav = document.querySelector('#sidebar .nav');
     if (!nav) return;
     nav.querySelectorAll('[data-pk-nav]').forEach(e => e.remove());
-    const items = [['pk_protokol', '📝', 'Protokol Kemoterapi'], ['pk_jadwal', '🗓️', 'Jadwal Kemoterapi'], ['pk_template', '🧬', 'Template Regimen']];
+    const items = [['pk_protokol', '📝', 'Protokol Kemoterapi'], ['pk_jadwal', '🗓️', 'Jadwal Kemoterapi'], ['pk_template', '🧬', 'Template Regimen'], ['pk_arsip', '🗂️', 'Arsip Protokol']];
     if (S.peran === 'admin') items.push(['pk_peran', '🔑', 'Peran Pengguna']);
     const lab = document.createElement('div');
     lab.className = 'nav-section-label'; lab.setAttribute('data-pk-nav', '1'); lab.textContent = 'Protokol Kemo';
@@ -443,6 +446,7 @@
       '<div id="pkMsg"></div>' +
       '<div class="card"><div class="pk-actions" style="justify-content:space-between"><h2 style="margin:0">' + esc(pr.nama_pasien) + ' <span class="muted" style="font-weight:500">· ' + esc(pr.no_rm) + '</span></h2>' +
       '<div class="pk-actions">' + (bolehPerawat() && pr.status === 'aktif' ? '<button class="btn" onclick="PK.jadwalBaru(\'' + pr.id + '\')">🗓️ Jadwalkan siklus</button>' : '') +
+      (jd.some(x => x.status !== 'dibatalkan') ? '<button class="btn secondary" title="PDF semua siklus pasien ini" onclick="PK.pdfProtokol(\'' + pr.id + '\')">📄 PDF semua siklus</button>' : '') +
       (bolehDokter() ? '<button class="btn secondary" onclick="PK.protoEdit(\'' + pr.id + '\')">✏️ Edit protokol</button>' : '') +
       '<button class="btn ghost" onclick="navigate(\'pk_protokol\')">Kembali</button></div></div>' +
       '<div class="row3" style="margin-top:12px"><div><label>Regimen</label><b>' + esc(pr.nama_regimen) + '</b></div><div><label>Diagnosa</label>' + esc(pr.diagnosa || '—') + '</div>' +
@@ -456,7 +460,7 @@
       (pr.catatan ? '<div class="pk-notes" style="margin-top:12px">' + esc(pr.catatan) + '</div>' : '') + '</div>' +
       '<div class="card"><h2>Jadwal siklus</h2><div class="pk-scroll"><table class="data-grid"><thead><tr><th>Siklus</th><th>Tanggal</th><th>BB / TB</th><th>BSA</th><th>Kreatinin</th><th>Status</th><th></th></tr></thead><tbody>' +
       (jd.map(x => '<tr><td>' + x.siklus_ke + '</td><td>' + pkTgl(x.tanggal_rencana) + '</td><td>' + esc(fmtNum(x.bb) || '—') + ' / ' + esc(fmtNum(x.tb) || '—') + '</td><td>' + esc(fmtNum(x.bsa) || '—') + '</td><td>' + esc(fmtNum(x.kreatinin) || '—') + '</td><td>' + pill(x.status) + '</td>' +
-        '<td><button class="btn secondary small" onclick="PK.jadwalBuka(\'' + x.id + '\')">Buka</button></td></tr>').join('') || '<tr><td colspan="7" class="muted">Belum ada jadwal.</td></tr>') +
+        '<td style="white-space:nowrap"><button class="btn secondary small" onclick="PK.jadwalBuka(\'' + x.id + '\')">Buka</button> <button class="btn ghost small" title="PDF siklus ini" onclick="PK.pdfJadwal(\'' + x.id + '\')">📄 PDF</button></td></tr>').join('') || '<tr><td colspan="7" class="muted">Belum ada jadwal.</td></tr>') +
       '</tbody></table></div></div>';
   }
   // tabel protokol tanpa dosis hitung (rumus saja)
@@ -566,7 +570,7 @@
       const bisaEtiket = r.status === 'terverifikasi' || r.status === 'menunggu_verifikasi';
       return '<tr><td>' + pkTgl(r.tanggal_rencana) + '</td><td><b>' + esc(p.nama_pasien || '') + '</b><div class="hint">' + esc(p.no_rm || '') + '</div></td><td>' + esc(p.nama_regimen || '') + '</td>' +
         '<td>' + r.siklus_ke + (p.siklus_total ? ' / ' + p.siklus_total : '') + '</td><td>' + esc(fmtNum(r.bb) || '—') + ' / ' + esc(fmtNum(r.tb) || '—') + '</td><td>' + esc(fmtNum(r.bsa) || '—') + '</td><td>' + esc(fmtNum(r.kreatinin) || '—') + '</td>' +
-        '<td>' + pill(r.status) + '</td><td style="white-space:nowrap"><button class="btn secondary small" onclick="PK.jadwalBuka(\'' + r.id + '\')">Buka</button>' +
+        '<td>' + pill(r.status) + '</td><td style="white-space:nowrap"><button class="btn secondary small" onclick="PK.jadwalBuka(\'' + r.id + '\')">Buka</button> <button class="btn ghost small" title="PDF protokol siklus ini" onclick="PK.pdfJadwal(\'' + r.id + '\')">📄 PDF</button>' +
         (bisaEtiket ? ' <button class="btn ghost small" title="Tarik dosis &amp; pelarut ke Entri Etiket" onclick="PK.keEtiket(\'' + r.id + '\')">📥 Etiket</button>' : '') + '</td></tr>';
     }).join('') || '<tr><td colspan="9" class="muted">Tidak ada jadwal pada rentang ini.</td></tr>';
   }
@@ -674,12 +678,77 @@
       if (bolehPerawat()) b.push('<button class="btn" onclick="PK.jdSimpan(false)">💾 ' + (j ? 'Simpan data &amp; hitung ulang' : 'Simpan jadwal') + '</button>');
       if (bolehDokter()) b.push('<button class="btn" style="background:#0f766e" onclick="PK.jdSimpan(true)">✔ Simpan &amp; verifikasi dosis</button>');
     }
+    if (j) b.push('<button class="btn secondary" onclick="PK.pdfJadwal(\'' + j.id + '\')">📄 PDF protokol</button>');
     if (j && (st === 'terverifikasi' || st === 'menunggu_verifikasi')) b.push('<button class="btn secondary" onclick="PK.keEtiket(\'' + j.id + '\')">📥 Tarik ke Entri Etiket</button>');
     if (j && !J.kunci && bolehPerawat() && st === 'terverifikasi') b.push('<button class="btn ghost" onclick="PK.jdStatusSet(\'selesai\')">Tandai selesai</button>');
     if (j && !J.kunci && bolehPerawat()) b.push('<button class="btn ghost" onclick="if(confirm(\'Batalkan jadwal ini?\'))PK.jdStatusSet(\'dibatalkan\')">Batalkan jadwal</button>');
     if (j && J.kunci && bolehDokter()) b.push('<button class="btn ghost" onclick="PK.jdStatusSet(\'menunggu_verifikasi\')">Buka kembali</button>');
     el.innerHTML = b.join('') || '<span class="muted">Tampilan hanya-lihat.</span>';
   }
+
+
+  /* ============================================================
+     ARSIP PROTOKOL — siklus yang sudah dijalankan, PDF bisa dibuat kapan saja
+     (salinan dibuat otomatis oleh database saat siklus ditandai "selesai";
+      lihat supabase/schema_protokol_arsip.sql)
+     ============================================================ */
+  const KOLOM_ARSIP = 'id,protokol_id,siklus_ke,tanggal_rencana,bb,tb,bsa,status,verifikasi_nama,selesai_at,selesai_nama,pk_protokol(nama_pasien,no_rm,nama_regimen,siklus_total,dokter_nama)';
+  const ARSIP_MAKS_PDF = 40;
+
+  async function renderArsip(content) {
+    const hari = localDateKey(new Date());
+    if (!S.f.arSampai) S.f.arSampai = hari;
+    if (!S.f.arDari) S.f.arDari = addDaysKey(hari, -365);
+    S.arSel = new Set();
+    content.innerHTML =
+      '<div id="pkMsg"></div>' +
+      '<div class="toolbar"><span class="muted">Dari</span><input type="date" id="ar_dari" class="date-chip" value="' + esc(S.f.arDari) + '" onchange="PK.arFilter(true)">' +
+      '<span class="muted">sampai</span><input type="date" id="ar_sampai" class="date-chip" value="' + esc(S.f.arSampai) + '" onchange="PK.arFilter(true)">' +
+      '<input type="text" class="search-box" id="ar_q" placeholder="Cari nama / No RM / regimen" value="' + esc(S.f.arQ) + '" oninput="PK.arFilter()">' +
+      '<button class="btn" onclick="PK.arPdf()">📄 PDF terpilih <span id="ar_n"></span></button></div>' +
+      '<div class="chip-row" id="ar_chips"></div>' +
+      '<div class="card"><p class="hint" style="margin:0 0 10px">Arsip berisi siklus yang sudah <b>selesai</b>. Salinannya (data pasien, BB/TB/BSA, dan dosis) disimpan saat siklus ditandai selesai, jadi PDF-nya tetap sama walau protokol diubah kemudian. Centang beberapa siklus untuk dicetak dalam satu PDF (maks. ' + ARSIP_MAKS_PDF + ').</p>' +
+      '<div class="pk-scroll"><table class="data-grid"><thead><tr><th style="width:28px"><input type="checkbox" onchange="PK.arPilihSemua(this.checked)" title="Pilih semua yang tampil"></th><th>Tanggal</th><th>Pasien</th><th>Regimen</th><th>Siklus</th><th>BB / TB</th><th>BSA</th><th>Status</th><th>Diselesaikan</th><th></th></tr></thead><tbody id="arBody"><tr><td colspan="10" class="muted">Memuat...</td></tr></tbody></table></div></div>';
+    await arMuat();
+  }
+  async function arMuat() {
+    const { data, error } = await supabase.from('pk_jadwal').select(KOLOM_ARSIP)
+      .in('status', ['selesai', 'terverifikasi'])
+      .gte('tanggal_rencana', S.f.arDari).lte('tanggal_rencana', S.f.arSampai)
+      .order('tanggal_rencana', { ascending: false }).limit(1000);
+    const body = $('arBody');
+    if (!body) return;
+    if (error) { body.innerHTML = '<tr><td colspan="10">' + pesanSkema(error) + '</td></tr>'; return; }
+    S.arRows = data || [];
+    arIsi();
+  }
+  function arTampil() {
+    const q = norm(S.f.arQ);
+    return (S.arRows || []).filter(r => {
+      const p = r.pk_protokol || {};
+      return (S.f.arStatus === 'semua' || r.status === S.f.arStatus) && (!q || norm((p.nama_pasien || '') + ' ' + (p.no_rm || '') + ' ' + (p.nama_regimen || '')).includes(q));
+    });
+  }
+  function arIsi() {
+    const all = S.arRows || [], q = norm(S.f.arQ);
+    const dasar = all.filter(r => { const p = r.pk_protokol || {}; return !q || norm((p.nama_pasien || '') + ' ' + (p.no_rm || '') + ' ' + (p.nama_regimen || '')).includes(q); });
+    const chips = [['selesai', 'Selesai (diarsipkan)'], ['terverifikasi', 'Terverifikasi (belum ditandai selesai)'], ['semua', 'Keduanya']];
+    const cnt = k => k === 'semua' ? dasar.length : dasar.filter(r => r.status === k).length;
+    const el = $('ar_chips');
+    if (el) el.innerHTML = chips.map(([k, l]) => '<span class="chip ' + (S.f.arStatus === k ? 'active' : '') + '" onclick="PK.arStatus(\'' + k + '\')">' + l + ' <small>' + cnt(k) + '</small></span>').join('');
+    const rows = arTampil();
+    $('arBody').innerHTML = rows.map(r => {
+      const p = r.pk_protokol || {};
+      return '<tr><td><input type="checkbox" ' + (S.arSel.has(r.id) ? 'checked' : '') + ' onchange="PK.arPilih(\'' + r.id + '\',this.checked)"></td>' +
+        '<td>' + pkTgl(r.tanggal_rencana) + '</td><td><b>' + esc(p.nama_pasien || '') + '</b><div class="hint">' + esc(p.no_rm || '') + '</div></td><td>' + esc(p.nama_regimen || '') + '</td>' +
+        '<td>' + r.siklus_ke + (p.siklus_total ? ' / ' + p.siklus_total : '') + '</td><td>' + esc(fmtNum(r.bb) || '—') + ' / ' + esc(fmtNum(r.tb) || '—') + '</td><td>' + esc(fmtNum(r.bsa) || '—') + '</td>' +
+        '<td>' + pill(r.status) + '</td>' +
+        '<td>' + (r.selesai_at ? '<div>' + esc(new Date(r.selesai_at).toLocaleDateString('id-ID')) + '</div><div class="hint">' + esc(r.selesai_nama || '') + '</div>' : '<span class="muted">—</span>') + '</td>' +
+        '<td style="white-space:nowrap"><button class="btn secondary small" onclick="PK.pdfJadwal(\'' + r.id + '\')">📄 PDF</button> <button class="btn ghost small" onclick="PK.jadwalBuka(\'' + r.id + '\')">Buka</button></td></tr>';
+    }).join('') || '<tr><td colspan="10" class="muted">Tidak ada siklus pada rentang ini.</td></tr>';
+    arHitungPilih();
+  }
+  function arHitungPilih() { const e = $('ar_n'); if (e) e.textContent = S.arSel.size ? '(' + S.arSel.size + ')' : ''; }
 
   /* ============================================================
      4) PERAN PENGGUNA (admin)
@@ -965,6 +1034,26 @@
     },
     keEtiket(id) { S.pendingEtiket = id; navigate('entri'); },
 
+    // --- PDF & arsip ---
+    pdfJadwal(id) { window.open('print/protokol.html?jadwal=' + encodeURIComponent(id), '_blank'); },
+    pdfProtokol(id) { window.open('print/protokol.html?protokol=' + encodeURIComponent(id), '_blank'); },
+    arFilter(muatUlang) {
+      S.f.arDari = $('ar_dari').value || S.f.arDari; S.f.arSampai = $('ar_sampai').value || S.f.arSampai; S.f.arQ = $('ar_q').value;
+      if (muatUlang) arMuat(); else arIsi();
+    },
+    arStatus(k) { S.f.arStatus = k; arIsi(); },
+    arPilih(id, on) { if (on) S.arSel.add(id); else S.arSel.delete(id); arHitungPilih(); },
+    arPilihSemua(on) { arTampil().forEach(r => { if (on) S.arSel.add(r.id); else S.arSel.delete(r.id); }); arIsi(); },
+    arPdf() {
+      const ids = Array.from(S.arSel);
+      if (!ids.length) return toast($('pkMsg'), 'warn', 'Centang siklus yang akan dicetak terlebih dahulu.');
+      if (ids.length > ARSIP_MAKS_PDF) return toast($('pkMsg'), 'warn', 'Maksimal ' + ARSIP_MAKS_PDF + ' siklus per PDF. Kurangi pilihan Anda.');
+      // urut: pasien lalu siklus, supaya halaman PDF rapi
+      const info = id => S.arRows.find(r => r.id === id) || {};
+      ids.sort((a, b) => { const x = info(a), y = info(b); return norm((x.pk_protokol || {}).nama_pasien).localeCompare(norm((y.pk_protokol || {}).nama_pasien)) || (x.siklus_ke || 0) - (y.siklus_ke || 0); });
+      window.open('print/protokol.html?jadwal=' + encodeURIComponent(ids.join(',')), '_blank');
+    },
+
     // --- entri etiket ---
     entriMuat,
     entriTarik() { const id = $('pe_sel') && $('pe_sel').value; if (!id) return toast($('entriMsg'), 'warn', 'Pilih pasien/siklus yang akan ditarik.'); isiEntri(id); },
@@ -989,6 +1078,7 @@
   PAGES.pk_protokol = { title: 'Protokol Kemoterapi', sub: 'Protokol regimen per pasien (ditulis dokter)', render: renderProtokolList };
   PAGES.pk_jadwal = { title: 'Jadwal Kemoterapi', sub: 'Jadwal siklus, data objektif (BB/TB/kreatinin), dan verifikasi dosis', render: renderJadwalList };
   PAGES.pk_template = { title: 'Template Regimen', sub: 'Dosis standar, pelarut, dan cara pemberian per regimen', render: renderTemplateList };
+  PAGES.pk_arsip = { title: 'Arsip Protokol', sub: 'Siklus kemoterapi yang sudah dijalankan; PDF dapat dibuat kapan saja', render: renderArsip };
   PAGES.pk_peran = { title: 'Peran Pengguna', sub: 'Atur dokter / perawat / farmasi (khusus admin)', render: renderPeran };
 
   const entriAsli = PAGES.entri.render;
