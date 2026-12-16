@@ -238,6 +238,11 @@
       .pk-notes{white-space:pre-line;font-size:12.5px;background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:10px 14px;color:var(--text);}
       .pk-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
       .pk-mono{font-variant-numeric:tabular-nums;}
+      .pk-g4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:10px;}
+      @media (max-width:900px){.pk-g4{grid-template-columns:1fr 1fr;}}
+      @media (max-width:560px){.pk-g4{grid-template-columns:1fr;}}
+      input[readonly]{background:var(--bg);}
+      iframe.pk-prev{width:100%;height:640px;border:1px solid var(--border);border-radius:12px;background:#f6f7f9;}
     `;
     document.head.appendChild(st);
   }
@@ -522,7 +527,10 @@
         '<td style="white-space:nowrap"><button class="btn secondary small" onclick="PK.jadwalBuka(\'' + x.id + '\')">Buka</button> <button class="btn ghost small" title="PDF siklus ini" onclick="PK.pdfJadwal(\'' + x.id + '\')">📄 PDF</button></td></tr>').join('') || '<tr><td colspan="7" class="muted">Belum ada jadwal.</td></tr>') +
       '</tbody></table></div></div>';
   }
-  /* ---------- form protokol (baru / edit) ---------- */
+  /* ---------- form protokol (baru / edit) ----------
+     Hanya bagian atas lembar protokol yang diisi dokter (identitas, kode protokol, TB/BB/BSA, obat & dosis,
+     catatan khusus siklus). Detail pemberian terkunci di Template Regimen dan tampil sebagai pratinjau
+     di bawahnya (print/protokol.html?embed=1): kosong dulu, lalu terisi dosis otomatis. */
   async function renderProtokolForm(content, editId) {
     let pr = null, rows = [];
     try { await muatTemplate(); } catch (e) { content.innerHTML = pesanSkema(e); return; }
@@ -535,38 +543,82 @@
       pr = p.data; rows = urutFase((o.data || []).map(dariDb));
     }
     S.ed.proto.rows = rows; S.ed.proto.editId = editId || null; S.ed.proto.tplId = pr ? pr.template_id : null; S.ed.proto.diubah = false;
-    const tplOpt = '<option value="">' + (editId ? '— Tanpa template (obat manual) —' : '— Pilih regimen —') + '</option>' +
+    S.pvSiap = false; S.pvData = null;
+    const tplSel = pr ? S.tplList.find(t => t.id === pr.template_id) : null;
+    const manual = !!editId && !(pr && pr.template_id); // protokol lama tanpa template: obat masih bisa diubah manual
+    const tplOpt = '<option value="">' + (editId ? '— Tanpa template (obat manual) —' : '— Pilih kode protokol —') + '</option>' +
       S.tplList.filter(t => t.aktif || (pr && t.id === pr.template_id)).map(t => '<option value="' + t.id + '"' + (pr && pr.template_id === t.id ? ' selected' : '') + '>' + esc(t.nama) + (t.aktif ? '' : ' (nonaktif)') + '</option>').join('');
-    const manual = !!editId || false;
+    const f = (label, html) => '<div><label>' + label + '</label>' + html + '</div>';
+    const oninp = ' oninput="PK.protoHitung()"';
     content.innerHTML =
       '<div id="pfMsg"></div>' +
-      '<div class="card"><h2>' + (editId ? 'Edit pasien kemoterapi' : 'Pasien kemoterapi baru') + '</h2>' +
-      '<p class="hint" style="margin:0 0 10px">Cukup isi identitas pasien dan pilih regimen: obat, dosis, premedikasi, postmedikasi, dan cara pemberian terisi otomatis dari <b>Template Regimen</b>.</p>' +
-      '<div class="row3"><div><label>No RM *</label><input type="text" id="pf_rm" list="pkRmList" value="' + esc(pr ? pr.no_rm : '') + '" oninput="PK.pfCariRM()"><datalist id="pkRmList">' + (CACHE.pasien || []).map(p => '<option value="' + esc(p.no_rm) + '">' + esc(p.nama_pasien) + '</option>').join('') + '</datalist></div>' +
-      '<div><label>Nama pasien *</label><input type="text" id="pf_nama" value="' + esc(pr ? pr.nama_pasien : '') + '"></div>' +
-      '<div><label>Tanggal lahir</label><input type="date" id="pf_lahir" value="' + esc(pr && pr.tanggal_lahir || '') + '" onchange="PK.protoHitung()"></div></div>' +
-      '<div class="row3"><div><label>Jenis kelamin</label><select id="pf_jk" onchange="PK.protoHitung()"><option value="">—</option><option value="L"' + (pr && pr.jenis_kelamin === 'L' ? ' selected' : '') + '>Laki-laki</option><option value="P"' + (pr && pr.jenis_kelamin === 'P' ? ' selected' : '') + '>Perempuan</option></select></div>' +
-      '<div><label>Diagnosa</label><input type="text" id="pf_dx" value="' + esc(pr && pr.diagnosa || '') + '"></div>' +
-      '<div><label>DPJP</label><input type="text" id="pf_dokter" value="' + esc(pr ? (pr.dokter_nama || '') : S.nama) + '"></div></div></div>' +
-      '<div class="card"><h2>Regimen</h2>' +
-      '<div class="row3"><div><label>Regimen (template) *</label><select id="pf_tpl" onchange="PK.pfPilihTemplate(this.value)">' + tplOpt + '</select></div>' +
-      '<div><label>Jumlah siklus</label><input type="text" inputmode="numeric" id="pf_siklus" value="' + esc(pr && pr.siklus_total || '') + '"></div>' +
-      '<div><label>Interval (hari)</label><input type="text" inputmode="numeric" id="pf_interval" value="' + esc(pr && pr.interval_hari || '') + '"></div></div>' +
-      '<div class="row2"><div><label>Nama regimen pada cetakan *</label><input type="text" id="pf_regimen" value="' + esc(pr ? pr.nama_regimen : '') + '" placeholder="terisi otomatis dari template"></div><div></div></div>' +
-      '<label>Catatan protokol (opsional)</label><textarea id="pf_catatan" rows="3">' + esc(pr && pr.catatan || '') + '</textarea></div>' +
+      '<div class="card"><h2>Protokol Kemoterapi</h2>' +
+      (editId ? '<p class="hint" style="margin:0 0 10px">Mode edit: TB/BB di bawah hanya untuk menghitung pratinjau (tidak disimpan di protokol). Data siklus diisi di <b>Jadwal Kemoterapi</b>.</p>' : '') +
+      '<div class="pk-g4">' +
+        f('Nama pasien *', '<input type="text" id="pf_nama" value="' + esc(pr ? pr.nama_pasien : '') + '"' + oninp + '>') +
+        f('No RM *', '<input type="text" id="pf_rm" list="pkRmList" value="' + esc(pr ? pr.no_rm : '') + '" oninput="PK.pfCariRM()"><datalist id="pkRmList">' + (CACHE.pasien || []).map(p => '<option value="' + esc(p.no_rm) + '">' + esc(p.nama_pasien) + '</option>').join('') + '</datalist>') +
+        f('Tanggal lahir', '<input type="date" id="pf_lahir" value="' + esc(pr && pr.tanggal_lahir || '') + '" onchange="PK.protoHitung()">') +
+        f('Jenis kelamin', '<select id="pf_jk" onchange="PK.protoHitung()"><option value="">—</option><option value="L"' + (pr && pr.jenis_kelamin === 'L' ? ' selected' : '') + '>Laki-laki</option><option value="P"' + (pr && pr.jenis_kelamin === 'P' ? ' selected' : '') + '>Perempuan</option></select>') +
+      '</div><div class="pk-g4">' +
+        f('Kode protokol *', '<select id="pf_tpl" onchange="PK.pfPilihTemplate(this.value)">' + tplOpt + '</select>') +
+        f('Jenis kanker', '<input type="text" id="pf_jenis" readonly value="' + esc(tplSel && tplSel.diagnosa_umum || '') + '" placeholder="terisi dari template">') +
+        f('Dokter (DPJP)', '<input type="text" id="pf_dokter" value="' + esc(pr ? (pr.dokter_nama || '') : S.nama) + '"' + oninp + '>') +
+        f('Diagnosis', '<input type="text" id="pf_dx" value="' + esc(pr && pr.diagnosa || '') + '"' + oninp + '>') +
+      '</div><div class="pk-g4">' +
+        f('TB (cm)', '<input type="text" inputmode="decimal" id="pf_tb"' + oninp + '>') +
+        f('BB (kg)', '<input type="text" inputmode="decimal" id="pf_bb"' + oninp + '>') +
+        f('BSA (m²)', '<input type="text" id="pf_bsa" readonly placeholder="otomatis" style="font-weight:700">') +
+        f('Metode BSA', '<select id="pf_metode" onchange="PK.protoHitung()"><option value="mosteller">Mosteller</option><option value="dubois">DuBois</option></select>') +
+      '</div><div class="pk-g4">' +
+        (editId ? '<div></div>' : f('Tanggal kemo (siklus 1)', '<input type="date" id="pf_tgl" value="' + esc(localDateKey(new Date())) + '" onchange="PK.protoHitung()">')) +
+        f('Jumlah siklus', '<input type="text" inputmode="numeric" id="pf_siklus" value="' + esc(pr && pr.siklus_total || '') + '"' + oninp + '>') +
+        f('Interval (hari)', '<input type="text" inputmode="numeric" id="pf_interval" value="' + esc(pr && pr.interval_hari || '') + '"' + oninp + '>') +
+        '<div id="pfKrBox" style="display:none"><label>Serum kreatinin (mg/dL)</label><input type="text" inputmode="decimal" id="pf_kr"' + oninp + '></div>' +
+      '</div>' +
+      (manual ? '<div class="row2" style="margin-top:4px">' + f('Nama regimen pada cetakan *', '<input type="text" id="pf_regimen" value="' + esc(pr ? pr.nama_regimen : '') + '"' + oninp + '>') + '<div></div></div>'
+              : '<input type="hidden" id="pf_regimen" value="' + esc(pr ? pr.nama_regimen : '') + '">') +
+      '<textarea id="pf_catatan" hidden>' + esc(pr && pr.catatan || '') + '</textarea>' +
+      '</div>' +
+      '<div class="card"><h2>Obat-obat</h2><div id="pfInfo"></div><div id="pfDose"></div></div>' +
       (editId ? '' :
-        '<div class="card"><h2>Data objektif &amp; dosis siklus 1 <span class="muted" style="font-weight:500;font-size:12.5px">(opsional — perawat dapat mengisinya nanti)</span></h2>' +
-        '<div class="row3"><div><label>Tanggal rencana</label><input type="date" id="pf_tgl" value="' + esc(localDateKey(new Date())) + '" onchange="PK.protoHitung()"></div>' +
-        '<div><label>BB (kg)</label><input type="text" inputmode="decimal" id="pf_bb" oninput="PK.protoHitung()"></div>' +
-        '<div><label>TB (cm)</label><input type="text" inputmode="decimal" id="pf_tb" oninput="PK.protoHitung()"></div></div>' +
-        '<div class="row3"><div><label>Serum kreatinin (mg/dL)</label><input type="text" inputmode="decimal" id="pf_kr" oninput="PK.protoHitung()"></div>' +
-        '<div><label>Metode BSA</label><select id="pf_metode" onchange="PK.protoHitung()"><option value="mosteller">Mosteller</option><option value="dubois">DuBois</option></select></div><div></div></div>' +
-        '<div id="pfInfo"></div><div id="pfDose"></div>' +
+        '<div class="card"><h2>Catatan khusus siklus ini <span class="muted" style="font-weight:500;font-size:12.5px">(opsional)</span></h2>' +
+        '<textarea id="pf_cat_siklus" rows="2" placeholder="Isi hanya bila ada instruksi khusus pada siklus ini, mis. reduksi dosis, penundaan, atau pemantauan tambahan." oninput="PK.pfPratinjau()"></textarea>' +
+        '<p class="hint">Disimpan pada siklus 1 dan tercetak pada protokol siklus tersebut. Kosongkan bila tidak ada.</p>' +
         '<label class="checkbox-inline" style="margin-top:10px"><input type="checkbox" id="pf_buatjadwal" checked> Buat jadwal siklus 1 dengan dosis di atas (langsung terverifikasi dokter)</label></div>') +
-      '<details class="card pk-det" id="pfDetail"' + (editId ? ' open' : '') + '><summary>✏️ Ubah obat khusus pasien ini <span class="muted" style="font-weight:500;font-size:12.5px">(tambah / hapus / ubah obat, premedikasi, postmedikasi — tidak mengubah template)</span></summary>' +
-      '<div style="margin-top:12px"><div id="pfEditorBox">' + editorHtml('proto') + '</div></div></details>' +
-      '<div class="card pk-actions"><button class="btn" onclick="PK.protoSimpan()">💾 Simpan</button><button class="btn secondary" onclick="PK.reviewProto()">👁 Review protokol</button><button class="btn ghost" onclick="navigate(\'pk_protokol\')">Batal</button></div>';
-    if (!editId) protoHitung();
+      (manual ? '<details class="card pk-det" open><summary>✏️ Obat protokol ini (tanpa template)</summary><div style="margin-top:12px"><div id="pfEditorBox">' + editorHtml('proto') + '</div></div></details>' : '') +
+      '<div class="card pk-actions"><button class="btn" onclick="PK.protoSimpan()">💾 Simpan</button><button class="btn secondary" onclick="PK.reviewProto()">👁 Buka halaman cetak</button><button class="btn ghost" onclick="navigate(\'pk_protokol\')">Batal</button></div>' +
+      '<div class="card"><h2>Tampilan protokol <span class="muted" style="font-weight:500;font-size:12.5px">— detail pemberian terkunci dari Template Regimen; dosis terisi otomatis</span></h2>' +
+      '<iframe id="pfPreview" class="pk-prev" title="Tampilan protokol" src="print/protokol.html?embed=1"></iframe></div>';
+    protoHitung();
+  }
+
+  // Pesan dari iframe pratinjau: siap menerima data / tinggi isi halaman.
+  window.addEventListener('message', ev => {
+    const fr = $('pfPreview');
+    if (!fr || ev.origin !== location.origin || ev.source !== fr.contentWindow || !ev.data) return;
+    if (ev.data.pkSiap) { S.pvSiap = true; if (S.pvData) fr.contentWindow.postMessage({ pkPratinjau: S.pvData }, location.origin); }
+    if (ev.data.pkTinggi) fr.style.height = Math.max(420, Math.min(ev.data.pkTinggi + 8, 6000)) + 'px';
+  });
+  // Data halaman cetak dari isian form saat ini (dipakai pratinjau & tombol "Buka halaman cetak").
+  function protoDataReview(status, verif) {
+    const E = S.ed.proto, ctx = protoCtx(), v = id => ($(id) ? $(id).value : '');
+    hitungSemua(E.rows, ctx);
+    return dReview(
+      { no_rm: v('pf_rm').trim(), nama: v('pf_nama').trim(), tanggal_lahir: v('pf_lahir') || null, jk: v('pf_jk') || null, diagnosa: v('pf_dx').trim() || null },
+      { nama_regimen: v('pf_regimen').trim(), dokter_nama: v('pf_dokter').trim() || S.nama, siklus_total: num(v('pf_siklus')), interval_hari: num(v('pf_interval')), catatan: v('pf_catatan').trim() || null },
+      { siklus_ke: E.editId ? '…' : 1, tanggal: v('pf_tgl') || localDateKey(new Date()), bb: ctx.bb, tb: ctx.tb, kreatinin: ctx.kr, bsa: ctx.bsa, metode_bsa: ctx.metode, gfr: ctx.gfr,
+        catatan: v('pf_cat_siklus').trim() || null, diinput_nama: S.nama, verifikasi_nama: verif ? S.nama : null, verifikasi_at: verif ? new Date().toISOString() : null },
+      E.rows, status);
+  }
+  let pvTimer = null;
+  function pfPratinjau() {
+    clearTimeout(pvTimer);
+    pvTimer = setTimeout(() => {
+      const fr = $('pfPreview');
+      if (!fr) return;
+      S.pvData = S.ed.proto.rows.length ? [protoDataReview('pratinjau', false)] : [];
+      if (S.pvSiap && fr.contentWindow) fr.contentWindow.postMessage({ pkPratinjau: S.pvData }, location.origin);
+    }, 120);
   }
 
   function protoCtx() {
@@ -576,15 +628,33 @@
       jk: $('pf_jk') && $('pf_jk').value, tgl: $('pf_tgl') && $('pf_tgl').value
     });
   }
+  // Tabel "Obat-obat" pada bagian atas protokol: obat kemo & suportif saja (sama seperti lembar protokol).
+  function obatHeaderHtml(rows) {
+    const utama = rows.map((r, i) => ({ r, i })).filter(x => x.r.jenis === 'kemo' || x.r.jenis === 'suportif');
+    if (!utama.length) return '<p class="muted">Template ini tidak memiliki obat kemoterapi.</p>';
+    return '<div class="pk-scroll"><table class="data-grid"><thead><tr><th>Obat</th><th>Dosis protokol</th><th>Dosis</th><th>Hari</th></tr></thead><tbody>' +
+      utama.map(x => {
+        const r = x.r, i = x.i, val = r.dosis_final == null ? '' : fmtNum(r.dosis_final);
+        const dosis = (num(r.nilai) != null || r.dosis_final != null)
+          ? '<input type="text" inputmode="decimal" class="pk-dosis ' + (r.dosis_manual ? 'manual' : '') + '" value="' + esc(val) + '" placeholder="—" onchange="PK.doseSet(\'proto\',' + i + ',this.value)"> mg' +
+            (r.dosis_manual ? ' <button type="button" class="btn ghost small" title="Kembalikan ke hasil hitung (' + esc(fmtNum(r.dosis_hitung)) + ')" onclick="PK.doseReset(\'proto\',' + i + ')">↺</button> <span class="pill warn">diedit</span>' : '')
+          : '<b>—</b>';
+        return '<tr><td><b>' + esc(r.nama_obat) + '</b>' + (r.jenis === 'suportif' ? ' <span class="pill off">suportif</span>' : '') + '</td><td class="pk-mono">' + esc(rumusTeks(r) || '—') + '</td><td style="white-space:nowrap">' + dosis + '</td><td>Hari ' + esc(r.hari) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
   function protoHitung() {
     const box = $('pfDose');
     if (!box) return;
-    const ctx = protoCtx();
-    hitungSemua(S.ed.proto.rows, ctx);
-    $('pfInfo').innerHTML = ctxInfoHtml(ctx);
-    box.innerHTML = S.ed.proto.rows.length
-      ? doseHtml('proto', true) + peringatanHtml(S.ed.proto.rows, ctx)
-      : '<p class="muted">Pilih regimen di atas — obat dan dosis akan terisi otomatis.</p>';
+    const rows = S.ed.proto.rows, ctx = protoCtx();
+    hitungSemua(rows, ctx);
+    if ($('pf_bsa')) $('pf_bsa').value = ctx.bsa == null ? '' : fmtNum(ctx.bsa);
+    const adaAuc = rows.some(r => r.basis === 'auc');
+    if ($('pfKrBox')) $('pfKrBox').style.display = adaAuc ? '' : 'none';
+    $('pfInfo').innerHTML = adaAuc ? ctxInfoHtml(ctx) : '';
+    box.innerHTML = rows.length
+      ? obatHeaderHtml(rows) + peringatanHtml(rows, ctx)
+      : '<p class="muted">Pilih kode protokol di atas — obat dan dosis akan terisi otomatis.</p>';
+    pfPratinjau();
   }
 
   /* ============================================================
@@ -675,7 +745,7 @@
       '<div><label>TB (cm)</label><input type="text" inputmode="decimal" id="jd_tb" value="' + esc(j ? fmtNum(j.tb) : '') + '" oninput="PK.jdHitung()"' + dis + '></div>' +
       '<div><label>Serum kreatinin (mg/dL)</label><input type="text" inputmode="decimal" id="jd_kr" value="' + esc(j ? fmtNum(j.kreatinin) : '') + '" oninput="PK.jdHitung()"' + dis + '></div></div>' +
       '<div id="jdInfo"></div>' +
-      '<label>Catatan</label><input type="text" id="jd_cat" value="' + esc(j && j.catatan || '') + '"' + dis + '></div>' +
+      '<label>Catatan khusus siklus ini <span class="muted" style="font-weight:500">(opsional)</span></label><textarea id="jd_cat" rows="2" placeholder="Isi hanya bila ada instruksi khusus pada siklus ini, mis. reduksi dosis, penundaan, atau pemantauan tambahan."' + dis + '>' + esc(j && j.catatan || '') + '</textarea><p class="hint">Tercetak pada protokol siklus ini.</p></div>' +
       '<div class="card"><h2>Dosis siklus ini</h2>' + (tulisDosis ? '<p class="hint" style="margin:0 0 8px">Dosis dihitung otomatis dari BSA. Dokter dapat mengubah angka dosis (hasil tampil dengan koma, tanpa pembulatan); ↺ mengembalikan ke hasil hitung.</p>' : '') +
       '<div id="jdDose"></div><div id="jdCatatanProto"></div></div>' +
       '<div class="card pk-actions" id="jdAksi"></div>';
@@ -959,7 +1029,7 @@
       setTimeout(() => (ns === 'proto' ? protoHitung() : jdHitung()), 0);
     },
     doseReset(ns, i) { const r = S.ed[ns].rows[i]; if (!r) return; r.dosis_manual = false; setTimeout(() => (ns === 'proto' ? protoHitung() : jdHitung()), 0); },
-    protoHitung, jdHitung,
+    protoHitung, jdHitung, pfPratinjau,
 
     // --- template ---
     tplBaru() { renderTemplateForm($('content'), null); window.scrollTo(0, 0); },
@@ -1013,16 +1083,20 @@
     },
     pfPilihTemplate(id) {
       const t = S.tplList.find(x => x.id === id), E = S.ed.proto;
-      if (!t) { const d = $('pfDetail'); if (d) d.open = true; E.tplId = null; return; }
+      if (!t) {
+        E.tplId = null;
+        if (!E.editId) { E.rows = []; ['pf_regimen', 'pf_jenis', 'pf_catatan'].forEach(k => { if ($(k)) $(k).value = ''; }); protoHitung(); }
+        return;
+      }
       if (E.rows.length && (E.editId || E.diubah) && !confirm('Ganti semua baris obat dengan template "' + t.nama + '"? Perubahan obat manual akan hilang.')) { $('pf_tpl').value = E.tplId || ''; return; }
       E.tplId = id; E.diubah = false;
       E.rows = urutFase(t.obat.map(r => { const x = dariDb(r); delete x.id; return x; }));
       $('pf_regimen').value = t.nama;
+      $('pf_jenis').value = t.diagnosa_umum || '';
       if (!$('pf_dx').value.trim() && t.diagnosa_umum) $('pf_dx').value = t.diagnosa_umum;
       if (t.siklus_default) $('pf_siklus').value = t.siklus_default;
       if (t.interval_hari) $('pf_interval').value = t.interval_hari;
       $('pf_catatan').value = t.catatan || '';
-      const d = $('pfDetail'); if (d && !E.editId) d.open = false;
       gambarEditor('proto');
     },
     async protoSimpan() {
@@ -1038,6 +1112,8 @@
         dokter_nama: $('pf_dokter').value.trim() || S.nama, siklus_total: num($('pf_siklus').value), interval_hari: num($('pf_interval').value),
         catatan: $('pf_catatan').value.trim() || null
       };
+      const catSiklus = ($('pf_cat_siklus') && $('pf_cat_siklus').value.trim()) || null;
+      if (catSiklus && !($('pf_buatjadwal') && $('pf_buatjadwal').checked)) return toast(msg, 'warn', 'Catatan khusus siklus disimpan bersama jadwal siklus 1. Centang \"Buat jadwal siklus 1\" atau kosongkan catatannya.');
       let id = editId;
       if (editId) {
         const u = await supabase.from('pk_protokol').update(hdr).eq('id', editId);
@@ -1058,7 +1134,7 @@
         const lengkap = ctx.bsa != null && rows.every(r => r.dosis_final != null || !r.ke_etiket);
         const jr = await supabase.from('pk_jadwal').insert({
           protokol_id: id, siklus_ke: 1, tanggal_rencana: tgl, bb: ctx.bb, tb: ctx.tb, kreatinin: ctx.kr, bsa: ctx.bsa, metode_bsa: ctx.metode, gfr: ctx.gfr,
-          status: lengkap ? 'terverifikasi' : (ctx.bsa != null ? 'menunggu_verifikasi' : 'terjadwal'), diinput_nama: S.nama
+          status: lengkap ? 'terverifikasi' : (ctx.bsa != null ? 'menunggu_verifikasi' : 'terjadwal'), catatan: catSiklus, diinput_nama: S.nama
         }).select().single();
         if (jr.error) return toast(msg, 'err', 'Protokol tersimpan, tetapi jadwal gagal dibuat: ' + esc(jr.error.message));
         const jo = await supabase.from('pk_jadwal_obat').insert(rows.map((r, i) => Object.assign(barisDb(r, i), { jadwal_id: jr.data.id, dosis_hitung: r.dosis_hitung, dosis_final: r.dosis_final, dosis_manual: !!r.dosis_manual })));
@@ -1132,19 +1208,13 @@
     reviewProto() {
       const E = S.ed.proto, msg = $('pfMsg');
       E.rows = urutFase(E.rows);
-      const rm = $('pf_rm').value.trim(), nama = $('pf_nama').value.trim();
-      if (!rm || !nama) return toast(msg, 'warn', 'Isi No RM dan nama pasien terlebih dahulu.');
-      if (!E.rows.length) return toast(msg, 'warn', 'Pilih regimen terlebih dahulu.');
+      if (!$('pf_rm').value.trim() || !$('pf_nama').value.trim()) return toast(msg, 'warn', 'Isi No RM dan nama pasien terlebih dahulu.');
+      if (!E.rows.length) return toast(msg, 'warn', 'Pilih kode protokol terlebih dahulu.');
       const ctx = protoCtx();
       hitungSemua(E.rows, ctx);
       const lengkap = ctx.bsa != null && E.rows.every(r => r.dosis_final != null || !r.ke_etiket);
       const verif = !E.editId && $('pf_buatjadwal') && $('pf_buatjadwal').checked && lengkap;
-      bukaReview([dReview(
-        { no_rm: rm, nama, tanggal_lahir: $('pf_lahir').value || null, jk: $('pf_jk').value || null, diagnosa: $('pf_dx').value.trim() || null },
-        { nama_regimen: $('pf_regimen').value.trim(), dokter_nama: $('pf_dokter').value.trim() || S.nama, siklus_total: num($('pf_siklus').value), interval_hari: num($('pf_interval').value), catatan: $('pf_catatan').value.trim() || null },
-        { siklus_ke: E.editId ? '…' : 1, tanggal: ($('pf_tgl') && $('pf_tgl').value) || localDateKey(new Date()), bb: ctx.bb, tb: ctx.tb, kreatinin: ctx.kr, bsa: ctx.bsa, metode_bsa: ctx.metode, gfr: ctx.gfr,
-          catatan: null, diinput_nama: S.nama, verifikasi_nama: verif ? S.nama : null, verifikasi_at: verif ? new Date().toISOString() : null },
-        E.rows, verif ? 'terverifikasi' : 'terjadwal')]);
+      bukaReview([protoDataReview(verif ? 'terverifikasi' : 'terjadwal', verif)]);
     },
     reviewJadwal() {
       const J = S.jd, msg = $('jdMsg');
