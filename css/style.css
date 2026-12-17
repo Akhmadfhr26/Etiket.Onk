@@ -315,3 +315,8 @@ tr.row-etiket td:nth-child(2){padding-left:46px;}
 .st-stat.order b{color:#8a6d3b;} .st-stat.order{background:#fbf7ee;border-color:#eadfc4;}
 .st-card.s-tunggu_order{border-left-color:#e2d3a8;}
 .od-aksi{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+
+/* Riwayat Serah Terima */
+.rw-baris{cursor:pointer;} .rw-baris:hover td{background:var(--bg);}
+.rw-detail{display:none;} .rw-detail.open{display:table-row;}
+.rw-detail > td{background:var(--bg);padding:8px 12px;}
