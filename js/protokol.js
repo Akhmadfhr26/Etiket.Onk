@@ -20,7 +20,7 @@
   const $ = id => document.getElementById(id);
   const esc = s => escapeHtml(s);
 
-  const JENIS = { kemo: 'Kemo', suportif: 'Suportif', premedikasi: 'Premedikasi', postmedikasi: 'Postmedikasi', hidrasi: 'Hidrasi', obat_pulang: 'Obat pulang' };
+  const JENIS = { kemo: 'Kemo', suportif: 'Suportif', premedikasi: 'Premedikasi', postmedikasi: 'Postmedikasi', hidrasi: 'Hidrasi / flush', obat_pulang: 'Obat pulang' };
   const JENIS_ETIKET = { kemo: true, suportif: true, premedikasi: false, postmedikasi: false, hidrasi: false, obat_pulang: false };
   const BASIS = { mg_m2: 'mg/m² (× BSA)', mg_kg: 'mg/kg (× BB)', mg_tetap: 'mg (tetap)', auc: 'AUC (Calvert)', persen_obat: '% dari obat lain' };
   const CARA = ['', 'Bolus', 'Drip', 'Infus'];
@@ -32,8 +32,9 @@
     { judul: 'Obat pulang', sub: 'aturan pakai di rumah', jenis: ['obat_pulang'] }
   ];
   const faseIdx = j => { const i = FASE.findIndex(f => f.jenis.indexOf(j) >= 0); return i < 0 ? 1 : i; };
+  // Urutan langkah ditentukan posisi baris (bebas per hari); hanya obat pulang selalu di akhir.
   function urutFase(rows) {
-    const out = rows.map((r, i) => ({ r, i })).sort((a, b) => faseIdx(a.r.jenis) - faseIdx(b.r.jenis) || a.i - b.i).map(x => x.r);
+    const out = rows.filter(r => r.jenis !== 'obat_pulang').concat(rows.filter(r => r.jenis === 'obat_pulang'));
     selaraskanGabung(out);
     return out;
   }
@@ -339,18 +340,18 @@
       ? inp(i, 'nilai', r.nilai, 'w-s', 'mg') + ' <span class="muted">mg</span>'
       : '<select class="w-m" onchange="' + rs(i, 'basis', 'this.value,true') + '">' + optB(r.basis) + '</select> ' + inp(i, 'nilai', r.nilai, 'w-s', '') +
         (r.basis === 'persen_obat' ? ' ' + inp(i, 'ref_obat', r.ref_obat, 'w-m', 'obat acuan', 'pkObatList') : '');
-    const bagian = fi => rows.map((r, i) => ({ r, i })).filter(x => faseIdx(x.r.jenis) === fi);
     const th = a => a.map(t => '<th>' + t + '</th>').join('');
+    const idx = f => rows.map((r, i) => ({ r, i })).filter(x => f(x.r));
+    const regimenRows = idx(r => faseIdx(r.jenis) === 1), langkahRows = idx(r => r.jenis !== 'obat_pulang'), pulangRows = idx(r => r.jenis === 'obat_pulang');
+    const aksiA = i => '<td style="white-space:nowrap"><button type="button" class="btn ghost small" title="Naik" onclick="PK.rowMove(\'' + ns + '\',' + i + ',-1,\'terapi\')">↑</button>' +
+      '<button type="button" class="btn ghost small" title="Turun" onclick="PK.rowMove(\'' + ns + '\',' + i + ',1,\'terapi\')">↓</button>' +
+      '<button type="button" class="btn ghost small" title="Hapus" onclick="' + cb('rowDel', i) + '">🗑</button></td>';
+    const aksiB = (i, hapus) => '<td style="white-space:nowrap"><button type="button" class="btn ghost small" title="Naik" onclick="' + cb('rowMove', i, -1) + '">↑</button>' +
+      '<button type="button" class="btn ghost small" title="Turun" onclick="' + cb('rowMove', i, 1) + '">↓</button>' +
+      (hapus ? '<button type="button" class="btn ghost small" title="Hapus" onclick="' + cb('rowDel', i) + '">🗑</button>' : '') +
+      '<select class="w-m" title="Sisipkan langkah tepat di bawah baris ini" onchange="PK.rowSisip(\'' + ns + '\',' + i + ',this.value)"><option value="">➕ Sisipkan…</option><option value="premedikasi">Premedikasi</option><option value="hidrasi">Hidrasi / flush</option><option value="postmedikasi">Postmedikasi</option></select></td>';
+    const optJL = cur => ['premedikasi', 'hidrasi', 'postmedikasi'].map(k => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + esc(JENIS[k]) + '</option>').join('');
 
-    const rowSimple = (x, showJenis, fi) => { const r = x.r, i = x.i;
-      return '<tr><td>' + inp(i, 'hari', r.hari, 'w-s', '1-3') + '</td>' +
-        (showJenis ? '<td><select onchange="' + rs(i, 'jenis', 'this.value,true') + '">' + optJ(r.jenis, FASE[fi].jenis) + '</select></td>' : '') +
-        '<td>' + inp(i, 'nama_obat', r.nama_obat, 'w-xl', 'Nama obat / cairan', 'pkObatList') + '</td>' +
-        '<td style="white-space:nowrap">' + dosisMg(i, r) + '</td>' +
-        '<td>' + inp(i, 'pelarut', r.pelarut, 'w-l', 'NaCl 0,9%', 'pkPelarutList') + '</td>' +
-        '<td>' + inp(i, 'volume_ml', r.volume_ml, 'w-s', 'mL') + '</td>' +
-        '<td>' + inp(i, 'durasi_menit', r.durasi_menit, 'w-s', 'menit') + '</td>' + tdCara(i, r) +
-        '<td>' + inp(i, 'catatan', r.catatan, 'w-xl', 'mis. /8 jam, 60 tpm') + '</td>' + aksi(i) + '</tr>'; };
     // A. Regimen: hanya nama obat, hari, dan dasar dosis
     const rowRegimen = x => { const r = x.r, i = x.i;
       return '<tr><td>' + inp(i, 'hari', r.hari, 'w-s', '1-3') + '</td>' +
@@ -359,18 +360,32 @@
         '<td><select class="w-l" onchange="' + rs(i, 'basis', 'this.value,true') + '">' + optB(r.basis) + '</select></td>' +
         '<td>' + inp(i, 'nilai', r.nilai, 'w-s', '100') + '</td>' +
         '<td>' + (r.basis === 'persen_obat' ? inp(i, 'ref_obat', r.ref_obat, 'w-m', 'obat acuan', 'pkObatList') : '<span class="muted">—</span>') + '</td>' +
-        '<td style="text-align:center"><input type="checkbox" ' + (r.ke_etiket ? 'checked' : '') + ' onchange="' + rs(i, 'ke_etiket', 'this.checked') + '"></td>' + aksi(i) + '</tr>'; };
-    // B-2. Tata cara pemberian obat terapi: pelarut, volume, durasi, cara + pilihan kantong gabungan
-    const rowTerapiDetail = x => { const r = x.r, i = x.i, kp = kepalaGabung(rows, i), anggota = kp != null && kp !== i;
-      const opt = ['', 'A', 'B', 'C', 'D'].map(k => '<option value="' + k + '"' + (k === (r.gabung || '') ? ' selected' : '') + '>' + (k ? 'Kantong ' + k : 'Sendiri') + '</option>').join('');
-      const tdPel = anggota
-        ? '<td colspan="4" class="muted">Satu kantong dengan <b>' + esc(rows[kp].nama_obat || '?') + '</b> (pelarut, volume, durasi &amp; cara mengikuti obat tersebut)</td>'
-        : '<td>' + inp(i, 'pelarut', r.pelarut, 'w-l', 'NaCl 0,9%', 'pkPelarutList') + '</td>' +
-          '<td>' + inp(i, 'volume_ml', r.volume_ml, 'w-s', 'mL') + '</td>' +
-          '<td>' + inp(i, 'durasi_menit', r.durasi_menit, 'w-s', 'menit') + '</td>' + tdCara(i, r);
-      return '<tr><td>' + esc(r.hari) + '</td><td><b>' + esc(r.nama_obat || '—') + '</b> <span class="muted">' + esc(rumusTeks(r)) + '</span></td>' +
-        '<td><select class="w-m" onchange="' + rs(i, 'gabung', 'this.value,true') + '">' + opt + '</select></td>' + tdPel +
-        '<td>' + inp(i, 'catatan', r.catatan, 'w-xl', 'mis. 60 tpm') + '</td></tr>'; };
+        '<td style="text-align:center"><input type="checkbox" ' + (r.ke_etiket ? 'checked' : '') + ' onchange="' + rs(i, 'ke_etiket', 'this.checked') + '"></td>' + aksiA(i) + '</tr>'; };
+
+    // B. Urutan tata cara pemberian: satu daftar berurutan (premedikasi, obat terapi, hidrasi/flush, postmedikasi dapat bercampur)
+    const rowLangkah = (x, no) => { const r = x.r, i = x.i, terapi = faseIdx(r.jenis) === 1;
+      if (terapi) {
+        const kp = kepalaGabung(rows, i), anggota = kp != null && kp !== i;
+        const opt = ['', 'A', 'B', 'C', 'D'].map(k => '<option value="' + k + '"' + (k === (r.gabung || '') ? ' selected' : '') + '>' + (k ? 'Kantong ' + k : 'Sendiri') + '</option>').join('');
+        const tdPel = anggota
+          ? '<td colspan="4" class="muted">Satu kantong dengan <b>' + esc(rows[kp].nama_obat || '?') + '</b> (pelarut, volume, durasi &amp; cara mengikuti obat tersebut)</td>'
+          : '<td>' + inp(i, 'pelarut', r.pelarut, 'w-l', 'NaCl 0,9%', 'pkPelarutList') + '</td>' +
+            '<td>' + inp(i, 'volume_ml', r.volume_ml, 'w-s', 'mL') + '</td>' +
+            '<td>' + inp(i, 'durasi_menit', r.durasi_menit, 'w-s', 'menit') + '</td>' + tdCara(i, r);
+        return '<tr class="pk-terapi"><td><b>' + no + '</b></td><td>' + esc(r.hari) + '</td><td><span class="pill info">' + esc(JENIS[r.jenis]) + '</span></td>' +
+          '<td><b>' + esc(r.nama_obat || '—') + '</b></td><td class="muted" style="white-space:nowrap">' + esc(rumusTeks(r)) + '</td>' +
+          '<td><select class="w-m" onchange="' + rs(i, 'gabung', 'this.value,true') + '">' + opt + '</select></td>' + tdPel +
+          '<td>' + inp(i, 'catatan', r.catatan, 'w-xl', 'mis. 60 tpm') + '</td>' + aksiB(i, false) + '</tr>';
+      }
+      return '<tr><td><b>' + no + '</b></td><td>' + inp(i, 'hari', r.hari, 'w-s', '1-3') + '</td>' +
+        '<td><select onchange="' + rs(i, 'jenis', 'this.value,true') + '">' + optJL(r.jenis) + '</select></td>' +
+        '<td>' + inp(i, 'nama_obat', r.nama_obat, 'w-xl', 'Nama obat / cairan', 'pkObatList') + '</td>' +
+        '<td style="white-space:nowrap">' + dosisMg(i, r) + '</td><td class="muted">—</td>' +
+        '<td>' + inp(i, 'pelarut', r.pelarut, 'w-l', 'NaCl 0,9%', 'pkPelarutList') + '</td>' +
+        '<td>' + inp(i, 'volume_ml', r.volume_ml, 'w-s', 'mL') + '</td>' +
+        '<td>' + inp(i, 'durasi_menit', r.durasi_menit, 'w-s', 'menit') + '</td>' + tdCara(i, r) +
+        '<td>' + inp(i, 'catatan', r.catatan, 'w-xl', 'mis. /8 jam, 60 tpm') + '</td>' + aksiB(i, true) + '</tr>'; };
+
     const rowPulang = x => { const r = x.r, i = x.i;
       return '<tr><td>' + inp(i, 'nama_obat', r.nama_obat, 'w-xl', 'Nama obat', 'pkObatList') + '</td>' +
         '<td style="white-space:nowrap">' + dosisMg(i, r) + '</td>' +
@@ -383,20 +398,13 @@
         '<div class="pk-scroll"><table class="pk-edit ' + kls + '"><thead><tr>' + th(heads) + '</tr></thead><tbody>' +
         (bodyRows || '<tr><td colspan="' + n + '" class="muted" style="padding:10px">Belum ada.</td></tr>') + '</tbody></table></div></div>';
     };
-    const hSimple = ['Hari', 'Jenis', 'Obat / cairan', 'Dosis', 'Pelarut', 'Vol (mL)', 'Durasi (mnt)', 'Cara', 'Catatan (frekuensi / tpm)', ''];
-    const hPasca = ['Hari', 'Obat', 'Dosis', 'Pelarut', 'Vol (mL)', 'Durasi (mnt)', 'Cara', 'Catatan (frekuensi / tpm)', ''];
-    // postmedikasi: tanpa kolom jenis
-    const rowPasca = x => rowSimple(x, false, 2);
-
     return '<h3 class="pk-bagian">Regimen obat kemoterapi</h3><p class="hint" style="margin:0 0 8px">Nama obat, hari, dan dasar dosis (mg/m², mg/kg, AUC, mg tetap, atau % obat lain). Dosis pasien dihitung otomatis dari sini.</p>' +
       sect(1, 't-regimen', ['Hari', 'Jenis', 'Obat', 'Dasar dosis', 'Nilai', 'Acuan', '<span title="Ikut ditarik ke Entri Etiket">Etiket</span>', ''],
-        bagian(1).map(rowRegimen).join(''), [['kemo', 'Obat kemo'], ['suportif', 'Suportif (Mesna dll)']], { no: 'A', judul: 'Regimen', sub: 'obat kemoterapi & suportif' }) +
-      '<h3 class="pk-bagian">Detail tata cara pemberian</h3><p class="hint" style="margin:0 0 8px">Urutan pemberian per hari. Pelarut dan volume berupa angka nominal saja (tanpa kalkulator). Beberapa obat terapi yang dicampur dalam satu kantong: pilih huruf kantong yang sama pada kolom <b>Gabung</b>.</p>' +
-      sect(0, 't-simple', hSimple, bagian(0).map(x => rowSimple(x, true, 0)).join(''), [['premedikasi', 'Premedikasi'], ['hidrasi', 'Hidrasi']]) +
-      sect(1, 't-terapi', ['Hari', 'Obat &amp; dosis protokol', 'Gabung', 'Pelarut', 'Vol (mL)', 'Durasi (mnt)', 'Cara', 'Catatan'],
-        bagian(1).map(rowTerapiDetail).join(''), [], { no: 2, judul: 'Terapi', sub: 'obat dari regimen di atas' }) +
-      sect(2, 't-simple', hPasca, bagian(2).map(rowPasca).join(''), [['postmedikasi', 'Postmedikasi']]) +
-      sect(3, 't-pulang', ['Obat', 'Dosis', 'Aturan pakai / catatan', ''], bagian(3).map(rowPulang).join(''), [['obat_pulang', 'Obat pulang']]) +
+        regimenRows.map(rowRegimen).join(''), [['kemo', 'Obat kemo'], ['suportif', 'Suportif (Mesna dll)']], { no: 'A', judul: 'Regimen', sub: 'obat kemoterapi & suportif' }) +
+      '<h3 class="pk-bagian">Detail tata cara pemberian</h3><p class="hint" style="margin:0 0 8px">Satu daftar berurutan sesuai urutan pemberian (nomor langkah berlanjut di cetakan). Premedikasi, hidrasi/flush, dan postmedikasi boleh muncul di mana saja, berkali-kali, di antara obat terapi: tambahkan/sisipkan lalu atur dengan ↑ ↓. Pelarut dan volume berupa angka nominal saja. Obat terapi yang dicampur dalam satu kantong: pilih huruf kantong yang sama pada kolom <b>Gabung</b>.</p>' +
+      sect(1, 't-langkah', ['No', 'Hari', 'Jenis', 'Obat', 'Dosis', 'Gabung', 'Pelarut', 'Vol (mL)', 'Durasi (mnt)', 'Cara', 'Catatan', ''],
+        langkahRows.map((x, k) => rowLangkah(x, k + 1)).join(''), [['premedikasi', 'Premedikasi'], ['hidrasi', 'Hidrasi / flush'], ['postmedikasi', 'Postmedikasi']], { no: 'B', judul: 'Urutan pemberian', sub: 'dari langkah pertama sampai terakhir' }) +
+      sect(3, 't-pulang', ['Obat', 'Dosis', 'Aturan pakai / catatan', ''], pulangRows.map(rowPulang).join(''), [['obat_pulang', 'Obat pulang']], { no: 'C' }) +
       '<datalist id="pkObatList">' + ((CACHE.obat || []).map(o => '<option value="' + esc(o.nama_obat) + '">').join('')) + '</datalist>' +
       '<datalist id="pkPelarutList">' + ((CACHE.pelarut || []).map(p => '<option value="' + esc(p.nama_pelarut) + '">').join('')) + '</datalist>';
   }
@@ -412,12 +420,12 @@
   // Tabel dosis dikelompokkan per tahap. mode: 'edit' (dosis bisa dikoreksi) | 'lihat' | 'rumus' (rumus protokol saja)
   function grupHtml(rows, mode) {
     if (!rows.length) return '<p class="muted">Belum ada obat. Pilih regimen terlebih dahulu.</p>';
-    const urut = rows.map((r, i) => ({ r, i })).sort((a, b) => faseIdx(a.r.jenis) - faseIdx(b.r.jenis) || a.i - b.i);
+    const urut = rows.map((r, i) => ({ r, i })).sort((a, b) => (a.r.jenis === 'obat_pulang') - (b.r.jenis === 'obat_pulang') || a.i - b.i);
     const adaRumus = mode !== 'rumus', kol = adaRumus ? 7 : 6;
-    let last = -1, out = '';
+    let pulangTampil = false, out = '';
     urut.forEach(x => {
-      const r = x.r, i = x.i, fi = faseIdx(r.jenis);
-      if (fi !== last) { last = fi; out += '<tr class="pk-fase-row"><td colspan="' + kol + '">' + (fi + 1) + ' · ' + esc(FASE[fi].judul) + '<span>' + esc(FASE[fi].sub) + '</span></td></tr>'; }
+      const r = x.r, i = x.i;
+      if (r.jenis === 'obat_pulang' && !pulangTampil) { pulangTampil = true; out += '<tr class="pk-fase-row"><td colspan="' + kol + '">Obat pulang<span>aturan pakai di rumah</span></td></tr>'; }
       const val = r.dosis_final == null ? '' : fmtNum(r.dosis_final);
       let dosis;
       if (mode === 'rumus') dosis = '<b class="pk-mono">' + esc(rumusTeks(r) || '—') + '</b>';
@@ -425,7 +433,7 @@
         dosis = '<input type="text" inputmode="decimal" class="pk-dosis ' + (r.dosis_manual ? 'manual' : '') + '" value="' + esc(val) + '" placeholder="—" onchange="PK.doseSet(\'' + 'ED' + '\',' + i + ',this.value)"> mg' +
           (r.dosis_manual ? ' <button type="button" class="btn ghost small" title="Kembalikan ke hasil hitung (' + esc(fmtNum(r.dosis_hitung)) + ')" onclick="PK.doseReset(\'' + 'ED' + '\',' + i + ')">↺</button> <span class="pill warn">diedit</span>' : '');
       else dosis = '<b class="pk-mono">' + (val ? esc(val) + ' mg' : '—') + '</b>' + (r.dosis_manual ? ' <span class="pill warn">diedit</span>' : '');
-      const tag = r.jenis === 'suportif' ? ' <span class="pill off">suportif</span>' : (fi === 0 ? ' <span class="pill off">' + esc(JENIS[r.jenis] || r.jenis) + '</span>' : '');
+      const tag = r.jenis !== 'kemo' ? ' <span class="pill off">' + esc(JENIS[r.jenis] || r.jenis) + '</span>' : '';
       out += '<tr><td>' + esc(r.hari) + '</td><td><b>' + esc(r.nama_obat) + '</b>' + tag + '</td>' + (adaRumus ? '<td>' + esc(rumusTeks(r)) + '</td>' : '') +
         '<td style="white-space:nowrap">' + dosis + '</td><td>' + esc(pelarutTeks(r)) + '</td><td>' + (r.ke_etiket ? '✔' : '') + '</td><td>' + esc(r.catatan || '') + '</td></tr>';
     });
@@ -1099,15 +1107,27 @@
       jenis = jenis || 'kemo';
       const rows = S.ed[ns].rows, terapi = faseIdx(jenis) === 1;
       const hari = rows.length ? rows[rows.length - 1].hari : '1';
-      rows.push(barisBaru({ jenis, hari: hari || '1', basis: terapi ? 'mg_m2' : 'mg_tetap', ke_etiket: !!JENIS_ETIKET[jenis] }));
+      const nb = barisBaru({ jenis, hari: hari || '1', basis: terapi ? 'mg_m2' : 'mg_tetap', ke_etiket: !!JENIS_ETIKET[jenis] });
+      const ip = rows.findIndex(r => r.jenis === 'obat_pulang');
+      if (jenis !== 'obat_pulang' && ip >= 0) rows.splice(ip, 0, nb); else rows.push(nb); // obat pulang tetap di akhir
+      if (ns === 'proto') S.ed.proto.diubah = true;
+      gambarEditor(ns);
+    },
+    // sisipkan langkah (premedikasi / hidrasi-flush / postmedikasi) tepat di bawah baris i
+    rowSisip(ns, i, jenis) {
+      if (!jenis) return;
+      const rows = S.ed[ns].rows, r = rows[i]; if (!r) return;
+      rows.splice(i + 1, 0, barisBaru({ jenis, hari: r.hari || '1', basis: 'mg_tetap', ke_etiket: !!JENIS_ETIKET[jenis] }));
       if (ns === 'proto') S.ed.proto.diubah = true;
       gambarEditor(ns);
     },
     rowDel(ns, i) { S.ed[ns].rows.splice(i, 1); selaraskanGabung(S.ed[ns].rows); if (ns === 'proto') S.ed.proto.diubah = true; gambarEditor(ns); },
-    rowMove(ns, i, d) {
-      const a = S.ed[ns].rows, fi = faseIdx(a[i].jenis);
+    // mode 'terapi': geser di antara obat regimen saja; default: geser di daftar langkah (atau di daftar obat pulang)
+    rowMove(ns, i, d, mode) {
+      const a = S.ed[ns].rows, pulang = a[i].jenis === 'obat_pulang';
+      const ok = r => mode === 'terapi' ? faseIdx(r.jenis) === 1 : (pulang ? r.jenis === 'obat_pulang' : r.jenis !== 'obat_pulang');
       let k = i + d;
-      while (k >= 0 && k < a.length && faseIdx(a[k].jenis) !== fi) k += d; // geser hanya di dalam tahap yang sama
+      while (k >= 0 && k < a.length && !ok(a[k])) k += d;
       if (k < 0 || k >= a.length) return;
       [a[i], a[k]] = [a[k], a[i]];
       if (ns === 'proto') S.ed.proto.diubah = true;
