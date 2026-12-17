@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Etiket TPN</title>
+<style>
+  @page { size: 60mm 40mm; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: Tahoma, Verdana, "Segoe UI", Arial, Helvetica, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+
+  /* .label = bingkai fisik 60x40mm (sama seperti label onko), .fit-content
+     di dalamnya di-scale oleh JS supaya komposisi sebanyak apa pun tetap
+     muat tanpa terpotong. */
+  .label {
+    width: 60mm; height: 40mm;
+    padding: 1mm 1.3mm 1.5mm 1.3mm;
+    border-top: 0.5mm solid #000; border-bottom: 0.5mm solid #000;
+    page-break-after: always;
+    overflow: hidden;
+    position: relative;
+  }
+  .label:last-child { page-break-after: auto; }
+
+  .fit-content { display: flex; flex-direction: column; justify-content: flex-start; width: 100%; transform-origin: top left; }
+
+  .pasien-block { margin-bottom: 0.4mm; flex-shrink: 0; padding-bottom: 0.4mm; border-bottom: 0.4mm solid #000; position: relative; }
+  .pasien-row { font-size: 11pt; font-weight: 900; line-height: 1.1; color: #000; overflow-wrap: break-word; word-break: break-word; padding-right: 10mm; }
+  .lokasi-row { font-size: 8pt; font-weight: 800; line-height: 1.15; color: #000; overflow-wrap: break-word; word-break: break-word; margin-top: 0.2mm; }
+  .tpn-badge { position: absolute; top: -0.9mm; right: -0.8mm; background: #000; color: #fff; font-size: 6.6pt; font-weight: 900; letter-spacing: .03em; padding: 0.3mm 1.3mm; border-radius: 1mm; }
+
+  /* Kotak komposisi: dibuat sebagai CSS grid 2 kolom (nama | : volume)
+     supaya titik dua & volume semua baris sejajar rapi, walau panjang
+     nama sediaan beda-beda (grid otomatis menyamakan lebar kolom nama
+     dengan nama sediaan terpanjang). row-gap diberi jarak kecil supaya
+     antar baris sediaan tidak berhimpitan / lebih mudah dibaca. */
+  .komposisi-box { border-top: 0.5mm solid #000; border-bottom: 0.35mm dashed #000; padding: 0.7mm 1mm; margin-bottom: 0.3mm; flex-shrink: 0; display: grid; grid-template-columns: max-content max-content; column-gap: 1.5mm; row-gap: 0.5mm; align-items: baseline; }
+  .komposisi-nama, .komposisi-vol { font-size: 11pt; font-weight: 900; line-height: 1.15; color: #000; white-space: nowrap; }
+  .komposisi-nama { text-align: left; }
+
+  /* Total Volume dibuat baris kecil TERPISAH dari BUD (bukan sebaris),
+     supaya BUD tetap jelas terbaca dan tidak berdesakan. */
+  .total-row { font-size: 6.8pt; font-weight: 800; color: #000; margin: 0 0 0.2mm; flex-shrink: 0; line-height: 1.1; }
+  .total-row b { font-weight: 900; font-size: 7.3pt; }
+
+  .bud-box { border-top: 0.45mm solid #000; border-bottom: 0.45mm solid #000; padding: 0.3mm 1mm; display: flex; justify-content: space-between; align-items: baseline; gap: 1.5mm; flex-shrink: 0; }
+  .bud-label, .bud-tanggal { font-size: 8.5pt; font-weight: 900; color: #000; white-space: nowrap; }
+  .print-bar { text-align: center; padding: 10px; font-family: Arial, sans-serif; }
+  .print-bar p { font-size: 11px; color: #666; margin: 6px 0 0; }
+  @media print { .print-bar { display: none; } }
+</style>
+</head>
+<body>
+<div class="print-bar">
+  <button onclick="window.print()">🖨️ Cetak (Ctrl/Cmd+P)</button>
+  <p>Untuk simpan sebagai PDF: pilih <b>Destination → Save as PDF</b>. Ukuran halaman sudah otomatis 60×40mm.</p>
+</div>
+<div id="labelsRoot"><p style="font-family:Arial;padding:20px;">Memuat data...</p></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../js/supabaseClient.js"></script>
+<script>
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function fmtDate(d){ if(!d) return ''; const s=String(d);
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim()); // tanggal murni (mis. tanggal lahir): jangan lewat Date agar tidak geser zona waktu
+  if(m) return m[3]+'-'+m[2]+'-'+m[1];
+  const dt=new Date(d); if(isNaN(dt.getTime())) return s;
+  const p=n=>String(n).padStart(2,'0');
+  return p(dt.getDate())+'-'+p(dt.getMonth()+1)+'-'+dt.getFullYear(); }  // dd-mm-yyyy
+function fmtDateTime(d){ if(!d) return ''; const dt=new Date(d); if(isNaN(dt.getTime())) return String(d);
+  return fmtDate(dt)+' '+dt.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}); }
+function computeBud(item){
+  if (item.tanggal_bud) return fmtDateTime(item.tanggal_bud);
+  if (item.tanggal_dibuat && item.bud_durasi_jam){
+    const base=new Date(item.tanggal_dibuat);
+    return fmtDateTime(new Date(base.getTime()+parseFloat(item.bud_durasi_jam)*3600000).toISOString());
+  }
+  return '';
+}
+
+// Menjumlahkan angka volume dari tiap sediaan (mis. "250 ml" -> 250) dan
+// mengembalikan string "xxx mL". Kalau ada satuan campuran (bukan cuma
+// ml), tetap dijumlahkan angkanya saja dan diberi tanda "*" sebagai info
+// bahwa satuannya campuran (jarang terjadi, tapi dijaga supaya aman).
+function computeTotalVolumeTpn(komposisi){
+  if (!Array.isArray(komposisi) || !komposisi.length) return '';
+  let total = 0, count = 0, mixedUnit = false;
+  komposisi.forEach(k => {
+    const s = String(k.volume || '').trim();
+    const m = /^(-?\d+(?:[.,]\d+)?)/.exec(s);
+    if (!m) return;
+    const num = parseFloat(m[1].replace(',', '.'));
+    if (isNaN(num)) return;
+    total += num; count++;
+    const unit = s.slice(m[1].length).trim().toLowerCase();
+    if (unit && unit !== 'ml' && unit !== 'mL'.toLowerCase()) mixedUnit = true;
+  });
+  if (!count) return '';
+  const rounded = Math.round(total * 100) / 100;
+  return rounded + ' mL' + (mixedUnit ? '*' : '');
+}
+
+// Sama seperti autofitLabels() di label.html (etiket onko): mengecilkan
+// konten kalau lebih panjang dari tinggi fisik label (40mm).
+function autofitLabels(minScale){
+  minScale = minScale || 0.55;
+  document.querySelectorAll('.label').forEach(label => {
+    const content = label.querySelector('.fit-content');
+    if (!content) return;
+    content.style.transform = 'none';
+    content.style.width = '100%';
+    void content.offsetHeight;
+    const cs = getComputedStyle(label);
+    const availH = label.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const availW = label.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const contentH = content.scrollHeight;
+    const contentW = content.scrollWidth;
+    let scale = Math.min(availH / contentH, availW / contentW, 1);
+    if (!isFinite(scale) || scale <= 0) scale = 1;
+    if (scale < minScale) scale = minScale;
+    if (scale < 1) {
+      content.style.width = (100 / scale) + '%';
+      content.style.transform = `scale(${scale})`;
+    }
+  });
+}
+
+(async function(){
+  const { data: sess } = await supabase.auth.getSession();
+  if (!sess || !sess.session) {
+    document.getElementById('labelsRoot').innerHTML = '<p style="font-family:Arial;padding:20px;">Sesi login tidak ditemukan. Buka halaman ini dari dalam aplikasi (setelah login).</p>';
+    return;
+  }
+  const params = new URLSearchParams(location.search);
+  const ids = (params.get('ids') || '').split(',').filter(Boolean);
+  let query = supabase.from('etiket_tpn').select('*');
+  query = ids.length ? query.in('id', ids) : query;
+  const { data: rows, error } = await query;
+  if (error) { document.getElementById('labelsRoot').innerHTML = '<p>Gagal memuat data: '+esc(error.message)+'</p>'; return; }
+
+  if (!rows.length) { document.getElementById('labelsRoot').innerHTML = '<p style="font-family:Arial;padding:20px;">Tidak ada data untuk ditampilkan.</p>'; return; }
+
+
+  // 1 entri dengan qty N dicetak N lembar label (1 label per kolf), diberi penanda "1/N".
+  const expanded = [];
+  rows.forEach(d => {
+    const q = Math.max(1, parseInt(d.qty, 10) || 1);
+    for (let i = 1; i <= q; i++) expanded.push({ d, i, q });
+  });
+  document.title = expanded.length === 1 ? ('Etiket_TPN_' + (rows[0].id||'label')) : ('Etiket_TPN_Batch_' + expanded.length + 'label');
+
+  document.getElementById('labelsRoot').innerHTML = expanded.map(({ d, i, q }) => {
+    const komposisi = Array.isArray(d.komposisi) ? d.komposisi : [];
+    const totalVol = computeTotalVolumeTpn(komposisi);
+    return `
+    <div class="label">
+      <div class="fit-content">
+        <div class="pasien-block">
+          <span class="tpn-badge">TPN${q > 1 ? ' ' + i + '/' + q : ''}</span>
+          <div class="pasien-row">${esc(d.nama_pasien)} / ${esc(d.no_rm)} / ${esc(fmtDate(d.tanggal_lahir))}</div>
+          ${d.lokasi ? `<div class="lokasi-row">${esc(d.lokasi)}</div>` : ''}
+        </div>
+        <div class="komposisi-box">
+          ${komposisi.map(k => `<span class="komposisi-nama">${esc(k.nama)}</span><span class="komposisi-vol">: ${esc(k.volume)}</span>`).join('')}
+        </div>
+        ${totalVol ? `<div class="total-row">Total Volume: <b>${esc(totalVol)}</b></div>` : ''}
+        <div class="bud-box">
+          <span class="bud-label">BUD (EXP)${d.bud_durasi_jam ? `: (${esc(d.bud_durasi_jam)}j)` : ''}</span>
+          <span class="bud-tanggal">${esc(computeBud(d))}</span>
+        </div>
+      </div>
+    </div>
+  `;
+  }).join('');
+
+  autofitLabels();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => requestAnimationFrame(() => autofitLabels()));
+  }
+  window.addEventListener('resize', () => autofitLabels());
+  window.addEventListener('beforeprint', () => autofitLabels());
+})();
+</script>
+</body>
+</html>

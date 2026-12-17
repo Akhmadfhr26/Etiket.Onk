@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Protokol Kemoterapi</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @page { size: A4 portrait; margin: 10mm 12mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: Arial, Helvetica, "Segoe UI", sans-serif; font-size: 10pt; color: #000; background: #eef0f3;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+
+  /* ---------- bilah atas (tidak ikut tercetak) ---------- */
+  .bar {
+    position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid #d0d5dd;
+    padding: 8px 14px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 13px;
+  }
+  .bar button {
+    background: #0f766e; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .bar .grow { flex: 1; }
+  .bar .hint { color: #667085; font-size: 12px; }
+  .empty-note { max-width: 560px; margin: 40px auto; padding: 18px 20px; background: #fff; border: 1px solid #d0d5dd; border-radius: 12px; font-size: 14px; line-height: 1.5; }
+
+  /* ---------- halaman ---------- */
+  .page {
+    width: 210mm; margin: 12px auto; padding: 10mm 12mm; background: #fff;
+    box-shadow: 0 1px 6px rgba(0,0,0,.18); page-break-after: always; break-after: page; position: relative;
+  }
+  .page:last-child { page-break-after: auto; break-after: auto; }
+
+  /* ---------- kop ---------- */
+  .kop { display: flex; align-items: center; justify-content: space-between; gap: 4mm; padding-bottom: 2mm; border-bottom: 0.6mm solid #000; }
+  .kop img { height: 19mm; width: auto; max-width: 25mm; object-fit: contain; }
+  .kop .tengah { flex: 1; text-align: center; line-height: 1.22; }
+  .kop .l1, .kop .l2, .kop .l3 { font-size: 9.5pt; font-weight: bold; }
+  .kop .l4 { font-size: 10.5pt; font-weight: bold; }
+  .kop .l5 { font-size: 8pt; }
+
+  .judul { text-align: center; font-weight: bold; font-size: 13pt; margin: 3mm 0 0.5mm; letter-spacing: .02em; }
+  .subjudul { text-align: center; font-size: 10.5pt; margin-bottom: 2mm; }
+
+  .stempel {
+    display: inline-block; border: 0.5mm solid #b45309; color: #b45309; font-weight: bold; font-size: 9pt;
+    padding: 0.6mm 2.5mm; border-radius: 1.5mm; margin-bottom: 2mm;
+  }
+  .stempel.batal { border-color: #b42318; color: #b42318; }
+  .tengahkan { text-align: center; }
+
+  /* ---------- identitas ---------- */
+  table { border-collapse: collapse; width: 100%; }
+  table.id td { padding: 0.7mm 1mm; vertical-align: top; }
+  table.id td.k { width: 24mm; white-space: nowrap; }
+  table.id td.t { width: 3mm; }
+  table.id .sp { width: 6mm; }
+  table.kotak { border: 0.3mm solid #000; margin: 1mm 0 1mm; }
+  table.kotak td { border-left: 0.3mm solid #000; padding: 1.2mm 2mm; }
+  table.kotak td:first-child { border-left: 0; }
+  table.kotak small { display: block; font-size: 7.5pt; text-transform: uppercase; color: #444; }
+  table.kotak b { font-size: 11pt; }
+
+  h3 { font-size: 10pt; margin: 3mm 0 1mm; text-transform: uppercase; letter-spacing: .03em; }
+
+  /* ---------- tabel obat ---------- */
+  table.obat { border: 0.3mm solid #000; }
+  table.obat th, table.obat td { border: 0.3mm solid #000; padding: 1mm 1.6mm; vertical-align: middle; }
+  table.obat th { background: #f1f3f5; font-size: 8.5pt; text-align: center; }
+  table.obat td.c { text-align: center; }
+  table.obat td.dosis { text-align: right; font-weight: bold; white-space: nowrap; font-size: 10.5pt; }
+  table.obat tr { break-inside: avoid; page-break-inside: avoid; }
+  .tanda { color: #b45309; font-weight: bold; }
+  .kecil { font-size: 8.5pt; color: #333; }
+
+  /* ---------- cara pemberian ---------- */
+  .hari { break-inside: avoid; page-break-inside: avoid; margin-bottom: 2mm; }
+  .hari .jdl { font-weight: bold; text-decoration: underline; margin: 1.5mm 0 0.8mm; }
+  .hari .fase { font-style: italic; color: #333; margin: 1mm 0 0.4mm; }
+  ol.langkah { margin: 0; padding-left: 6mm; }
+  ol.langkah li { margin-bottom: 0.7mm; line-height: 1.3; }
+  ol.langkah .cat { color: #444; font-style: italic; }
+  .teks { white-space: pre-line; line-height: 1.35; }
+  .catsiklus { white-space: pre-line; line-height: 1.35; border: 0.3mm solid #000; background: #fffbeb; padding: 1.4mm 2.2mm; margin-top: 2mm; break-inside: avoid; page-break-inside: avoid; }
+
+  /* ---------- tanda tangan ---------- */
+  .akhir { break-inside: avoid; page-break-inside: avoid; margin-top: 4mm; }
+  .ttd-wrap { display: flex; justify-content: space-between; align-items: flex-end; }
+  .verif { font-size: 8.5pt; color: #333; max-width: 95mm; line-height: 1.4; }
+  .ttd { width: 70mm; text-align: center; }
+  .ttd .ruang { height: 20mm; }
+  .ttd .nama { border-top: 0.3mm solid #000; padding-top: 0.8mm; font-weight: bold; }
+  .jejak { margin-top: 3mm; font-size: 7.5pt; color: #555; border-top: 0.2mm dashed #999; padding-top: 1.2mm; }
+
+  /* ---------- mode tertanam (pratinjau langsung di bawah form protokol) ---------- */
+  body.embed { background: #f6f7f9; }
+  body.embed .page { margin: 8px auto; }
+
+  @media print {
+    body { background: #fff; }
+    .noprint { display: none !important; }
+    .page { width: auto; margin: 0; padding: 0; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="bar noprint">
+  <button onclick="window.print()">🖨️ Cetak / Simpan PDF</button>
+  <span id="info" class="hint"></span>
+  <span class="grow"></span>
+  <span class="hint">Untuk PDF pilih <b>Destination → Save as PDF</b>, ukuran A4, lalu matikan opsi "Headers and footers".</span>
+</div>
+<div id="root"><div class="empty-note">Memuat data...</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../js/supabaseClient.js"></script>
+<script>
+/* ============================================================
+   PDF PROTOKOL KEMOTERAPI
+   ?jadwal=<id>[,<id>...]   satu halaman per siklus
+   ?protokol=<id>           semua siklus (tidak dibatalkan) milik satu protokol
+
+   Sumber data tiap siklus:
+     * siklus berstatus "selesai"  -> salinan ARSIP (pk_jadwal.arsip), dibuat otomatis
+       saat siklus ditandai selesai, sehingga hasilnya tetap sama walau protokol /
+       template diubah kemudian.
+     * status lain                 -> data terkini (diberi stempel DRAFT bila belum
+       diverifikasi dokter).
+   ============================================================ */
+const KOP = {
+  logoKiri:  '../assets/logo-kab.png',
+  logoKanan: '../assets/logo-rs.png',
+  l1: 'PEMERINTAH KABUPATEN KUTAI KARTANEGARA',
+  l2: 'DINAS KESEHATAN',
+  l3: 'UNIT ORGANISASI BERSIFAT KHUSUS',
+  l4: 'RUMAH SAKIT UMUM DAERAH AJI MUHAMMAD PARIKESIT',
+  l5: 'Jalan Ratu Agung No.1 Tenggarong Seberang Telepon (0541) 661015 Kode Pos 75572'
+};
+const KOTA = 'Tenggarong';
+const JENIS = { kemo: 'Kemo', suportif: 'Suportif', premedikasi: 'Premedikasi', postmedikasi: 'Postmedikasi', hidrasi: 'Hidrasi / flush', obat_pulang: 'Obat pulang' };
+
+/* ---------- urutan tahap: sebelum terapi -> terapi -> setelah terapi ---------- */
+const FASE_P = [
+  { judul: 'Sebelum terapi', jenis: ['premedikasi', 'hidrasi'] },
+  { judul: 'Terapi', jenis: ['kemo', 'suportif'] },
+  { judul: 'Setelah terapi', jenis: ['postmedikasi'] }
+];
+function faseIdx(j){ const i = FASE_P.findIndex(f => f.jenis.indexOf(j) >= 0); return i < 0 ? 1 : i; }
+
+/* ---------- helper ---------- */
+const $ = id => document.getElementById(id);
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function num(v){ if (v == null || v === '') return null; const n = Number(v); return isNaN(n) ? null : n; }
+function fmt(v){ const n = num(v); return n == null ? '' : n.toLocaleString('id-ID', { maximumFractionDigits: 2, useGrouping: false }); }
+function tgl(k){ const p = String(k||'').slice(0,10).split('-'); return p.length === 3 ? p[2]+'/'+p[1]+'/'+p[0] : ''; }
+function tglWaktu(v){ if (!v) return ''; const d = new Date(v); return isNaN(d) ? '' : d.toLocaleString('id-ID', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }); }
+function umurTh(lahir, pada){
+  if (!lahir) return null;
+  const l = new Date(String(lahir).slice(0,10)+'T00:00:00'), p = pada ? new Date(String(pada).slice(0,10)+'T00:00:00') : new Date();
+  if (isNaN(l) || isNaN(p)) return null;
+  let u = p.getFullYear() - l.getFullYear(); const m = p.getMonth() - l.getMonth();
+  if (m < 0 || (m === 0 && p.getDate() < l.getDate())) u--;
+  return u;
+}
+function durasi(m){ m = num(m); if (m == null) return ''; return (m >= 120 && m % 60 === 0) ? (m/60) + ' jam' : m + ' menit'; }
+// "1" "1-3" "1,2" -> [1,2,3]
+function hariList(h){
+  const out = [];
+  String(h || '1').split(',').forEach(part => {
+    part = part.trim();
+    const m = part.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (m) { for (let i = +m[1]; i <= +m[2] && i < 100; i++) out.push(i); }
+    else if (/^\d+$/.test(part)) out.push(+part);
+  });
+  const u = Array.from(new Set(out)).sort((a,b) => a-b);
+  return u.length ? u : [1];
+}
+
+/* ---------- normalisasi data (arsip & terkini memakai bentuk yang sama) ---------- */
+function dariLive(j){
+  const p = j.pk_protokol || {};
+  return {
+    sumber: 'terkini', status: j.status,
+    pasien: { no_rm: p.no_rm, nama: p.nama_pasien, tanggal_lahir: p.tanggal_lahir, jk: p.jenis_kelamin, diagnosa: p.diagnosa },
+    protokol: { nama_regimen: p.nama_regimen, dokter_nama: p.dokter_nama, siklus_total: p.siklus_total, interval_hari: p.interval_hari, catatan: p.catatan },
+    siklus: { siklus_ke: j.siklus_ke, tanggal: j.tanggal_rencana, bb: j.bb, tb: j.tb, kreatinin: j.kreatinin, bsa: j.bsa, metode_bsa: j.metode_bsa, gfr: j.gfr,
+              catatan: j.catatan, diinput_nama: j.diinput_nama, verifikasi_nama: j.verifikasi_nama, verifikasi_at: j.verifikasi_at },
+    obat: j._obat || []
+  };
+}
+function dariArsip(j){
+  const a = j.arsip;
+  return { sumber: 'arsip', status: j.status, diarsipkan_at: j.selesai_at || a.dibuat_at, selesai_nama: j.selesai_nama,
+           pasien: a.pasien || {}, protokol: a.protokol || {}, siklus: a.siklus || {}, obat: a.obat || [] };
+}
+
+/* ---------- teks obat ---------- */
+function dosisTxt(r){
+  // cairan / flush tanpa dosis (hanya pelarut & volume) tidak diberi "…… mg"
+  if (!(r.jenis === 'kemo' || r.jenis === 'suportif') && num(r.nilai) == null && r.dosis_final == null) return '';
+  if (r.dosis_final != null) return fmt(r.dosis_final) + ' mg';
+  if (r.basis === 'mg_tetap' && num(r.nilai) != null) return fmt(r.nilai) + ' mg';
+  return '…… mg';
+}
+function rumusTxt(r){
+  const n = fmt(r.nilai);
+  switch (r.basis) {
+    case 'mg_m2': return n + ' mg/m²';
+    case 'mg_kg': return n + ' mg/kg';
+    case 'mg_tetap': return n + ' mg';
+    case 'auc': return 'AUC ' + n;
+    case 'persen_obat': return n + '% dosis ' + (r.ref_obat || '?');
+    default: return '';
+  }
+}
+function hitungTxt(r, s){
+  const n = fmt(r.nilai);
+  switch (r.basis) {
+    case 'mg_m2': return s.bsa != null ? n + ' × ' + fmt(s.bsa) + ' m²' : '';
+    case 'mg_kg': return s.bb != null ? n + ' × ' + fmt(s.bb) + ' kg' : '';
+    case 'mg_tetap': return 'dosis tetap';
+    case 'auc': return 'Calvert' + (s.gfr != null ? ', GFR ' + fmt(s.gfr) : '');
+    case 'persen_obat': return n + '% × dosis ' + (r.ref_obat || '?');
+    default: return '';
+  }
+}
+// grup: daftar obat yang digabung dalam satu kantong (obat pertama = pemilik pelarut, volume, durasi & cara)
+function langkahTxt(r, grup){
+  const m = grup && grup.length > 1 ? grup : [r];
+  let t = m.map(x => '<b>' + esc(x.nama_obat) + '</b> ' + esc(dosisTxt(x))).join(' + ');
+  if (r.pelarut) t += ' dalam ' + esc(r.pelarut) + (num(r.volume_ml) != null ? ' ' + esc(fmt(r.volume_ml)) + ' mL' : '');
+  const cara = (r.cara || '').toLowerCase();
+  const dur = durasi(r.durasi_menit);
+  const c = [cara, dur ? ((cara === 'bolus' ? '' : 'dalam ') + dur) : ''].filter(Boolean).join(' ');
+  if (c) t += ' ' + esc(c);
+  const cts = m.map(x => x.catatan).filter((v, i, a) => v && a.indexOf(v) === i);
+  if (cts.length) t += ' <span class="cat">— ' + esc(cts.join('; ')) + '</span>';
+  return t;
+}
+const terapiJ = r => r.jenis === 'kemo' || r.jenis === 'suportif';
+// penanda di ujung baris, mis. "(premedikasi)"; obat kemo tidak diberi penanda
+const tandaJenis = r => r.jenis === 'kemo' ? '' : ' <span class="kecil">(' + esc((JENIS[r.jenis] || r.jenis).toLowerCase()) + ')</span>';
+
+/* ---------- satu halaman ---------- */
+function halaman(D){
+  const P = D.pasien, R = D.protokol, S = D.siklus, rows = (D.obat || []).map((r, i) => ({ r, i })).sort((a,b) => (a.r.jenis === 'obat_pulang') - (b.r.jenis === 'obat_pulang') || (a.r.urutan||0) - (b.r.urutan||0) || a.i - b.i).map(x => x.r);
+  const umur = umurTh(P.tanggal_lahir, S.tanggal);
+  const jk = P.jk === 'L' ? 'Laki-laki' : P.jk === 'P' ? 'Perempuan' : '';
+  const metode = S.metode_bsa === 'dubois' ? 'Du Bois' : 'Mosteller';
+  const sudah = D.status === 'terverifikasi' || D.status === 'selesai';
+
+  let stempel = '';
+  if (D.status === 'dibatalkan') stempel = '<div class="tengahkan"><span class="stempel batal">DIBATALKAN</span></div>';
+  else if (!sudah && D.status !== 'pratinjau') stempel = '<div class="tengahkan"><span class="stempel">DRAFT — dosis belum diverifikasi dokter</span></div>';
+
+  // tabel obat utama: kemo & suportif
+  const utama = rows.filter(r => r.jenis === 'kemo' || r.jenis === 'suportif');
+  const adaManual = utama.some(r => r.dosis_manual);
+  const tabelObat = utama.length
+    ? '<table class="obat"><thead><tr><th style="width:30%">Obat</th><th style="width:19%">Dosis protokol</th><th style="width:21%">Perhitungan</th><th style="width:18%">Dosis</th><th style="width:12%">Hari</th></tr></thead><tbody>' +
+      utama.map(r => '<tr><td><b>' + esc(r.nama_obat) + '</b>' + (r.jenis === 'suportif' ? ' <span class="kecil">(suportif)</span>' : '') + '</td>' +
+        '<td class="c">' + esc(rumusTxt(r)) + '</td><td class="c kecil">' + esc(hitungTxt(r, S)) + '</td>' +
+        '<td class="dosis">' + esc(dosisTxt(r)) + (r.dosis_manual ? ' <span class="tanda">*</span>' : '') + '</td>' +
+        '<td class="c">' + esc(r.hari || '1') + '</td></tr>').join('') +
+      '</tbody></table>' + (adaManual ? '<div class="kecil" style="margin-top:1mm"><span class="tanda">*</span> dosis disesuaikan oleh dokter (tidak sama dengan hasil hitung).</div>' : '')
+    : '<div class="kecil">Tidak ada obat.</div>';
+
+  // cara pemberian per hari (semua jenis kecuali obat pulang)
+  const perHari = rows.filter(r => r.jenis !== 'obat_pulang');
+  const hariSet = Array.from(new Set(perHari.flatMap(r => hariList(r.hari)))).sort((a,b) => a-b);
+  // satu daftar langkah per hari, bernomor berlanjut, mengikuti urutan input (tanpa sub-judul tahap)
+  const cara = hariSet.map(h => {
+    const g = perHari.filter(r => hariList(r.hari).includes(h));
+    const langkah = [], dipakai = new Set();
+    g.forEach(r => {
+      if (dipakai.has(r)) return;
+      let grup = null;
+      if (r.gabung && terapiJ(r)) { grup = g.filter(x => x.gabung === r.gabung && terapiJ(x)); grup.forEach(x => dipakai.add(x)); }
+      langkah.push({ r, grup });
+    });
+    return '<div class="hari"><div class="jdl">Hari ' + h + '</div><ol class="langkah">' +
+      langkah.map(x => '<li>' + langkahTxt(x.r, x.grup) + (x.grup && x.grup.length > 1 ? '' : tandaJenis(x.r)) + '</li>').join('') + '</ol></div>';
+  }).join('');
+
+  const pulang = rows.filter(r => r.jenis === 'obat_pulang');
+  const blokPulang = pulang.length
+    ? '<h3>Obat pulang</h3><ul style="margin:0;padding-left:6mm">' + pulang.map(r => '<li>' + esc(r.nama_obat) + (num(r.nilai) != null ? ' ' + esc(fmt(r.nilai)) + ' mg' : '') + (r.catatan ? ' — ' + esc(r.catatan) : '') + '</li>').join('') + '</ul>'
+    : '';
+
+  const infoSiklus = [R.siklus_total ? 'Total siklus ' + R.siklus_total + ' kali' : '', R.interval_hari ? 'interval ' + R.interval_hari + ' hari' : ''].filter(Boolean).join(', ');
+
+  const verif = (D.status === 'terverifikasi' || D.status === 'selesai') && S.verifikasi_nama
+    ? 'Dosis diverifikasi di sistem oleh <b>' + esc(S.verifikasi_nama) + '</b>' + (S.verifikasi_at ? ' pada ' + esc(tglWaktu(S.verifikasi_at)) : '') + '.'
+    : '';
+
+  const jejak = D.sumber === 'review'
+    ? 'Review dari form (belum tentu tersimpan) · dicetak ' + esc(tglWaktu(new Date())) + '.'
+    : D.sumber === 'arsip'
+    ? 'Salinan arsip · siklus ditandai selesai ' + esc(tglWaktu(D.diarsipkan_at)) + (D.selesai_nama ? ' oleh ' + esc(D.selesai_nama) : '') + ' · dicetak ' + esc(tglWaktu(new Date())) + '.'
+    : 'Data terkini (belum diarsipkan) · dicetak ' + esc(tglWaktu(new Date())) + '.';
+
+  return `
+  <section class="page">
+    <div class="kop">
+      <img src="${KOP.logoKiri}" alt="">
+      <div class="tengah">
+        <div class="l1">${KOP.l1}</div><div class="l2">${KOP.l2}</div><div class="l3">${KOP.l3}</div>
+        <div class="l4">${KOP.l4}</div><div class="l5">${KOP.l5}</div>
+      </div>
+      <img src="${KOP.logoKanan}" alt="">
+    </div>
+    <div class="judul">PROTOKOL KEMOTERAPI</div>
+    <div class="subjudul"><b>${esc(R.nama_regimen || '')}</b> — Siklus ke-${esc(S.siklus_ke)}${R.siklus_total ? ' dari ' + esc(R.siklus_total) : ''}</div>
+    ${stempel}
+
+    <table class="id">
+      <tr><td class="k">Nama</td><td class="t">:</td><td><b>${esc(P.nama || '')}</b></td><td class="sp"></td><td class="k">Tgl. kemo</td><td class="t">:</td><td>${esc(tgl(S.tanggal))}</td></tr>
+      <tr><td class="k">No. RM</td><td class="t">:</td><td>${esc(P.no_rm || '')}</td><td class="sp"></td><td class="k">DPJP</td><td class="t">:</td><td>${esc(R.dokter_nama || '')}</td></tr>
+      <tr><td class="k">Umur / JK</td><td class="t">:</td><td>${umur != null ? umur + ' tahun' : '—'}${jk ? ' / ' + jk : ''}${P.tanggal_lahir ? ' (' + esc(tgl(P.tanggal_lahir)) + ')' : ''}</td><td class="sp"></td><td class="k">Diagnosa</td><td class="t">:</td><td>${esc(P.diagnosa || '—')}</td></tr>
+    </table>
+
+    <table class="kotak"><tr>
+      <td><small>TB</small><b>${esc(fmt(S.tb) || '—')}</b> cm</td>
+      <td><small>BB</small><b>${esc(fmt(S.bb) || '—')}</b> kg</td>
+      <td><small>BSA (${metode})</small><b>${esc(fmt(S.bsa) || '—')}</b> m²</td>
+      <td><small>Kreatinin</small><b>${esc(fmt(S.kreatinin) || '—')}</b> mg/dL</td>
+      <td><small>GFR</small><b>${esc(fmt(S.gfr) || '—')}</b> mL/mnt</td>
+    </tr></table>
+
+    <h3>Obat-obat</h3>
+    ${tabelObat}
+
+    ${S.catatan ? '<div class="catsiklus"><b>Catatan khusus siklus ini:</b>\n' + esc(S.catatan) + '</div>' : ''}
+
+    <h3>Cara pemberian</h3>
+    ${cara || '<div class="kecil">—</div>'}
+    ${blokPulang}
+
+    ${R.catatan ? '<h3>Catatan protokol</h3><div class="teks">' + esc(R.catatan) + '</div>' : ''}
+    ${infoSiklus ? '<div style="margin-top:3mm">' + esc(infoSiklus) + '.</div>' : ''}
+
+    <div class="akhir">
+    <div class="ttd-wrap">
+      <div class="verif">${verif}</div>
+      <div class="ttd">
+        <div>${KOTA}, ${esc(tgl(S.tanggal))}</div>
+        <div>DPJP</div>
+        <div class="ruang"></div>
+        <div class="nama">${esc(R.dokter_nama || '(...........................)')}</div>
+      </div>
+    </div>
+    <div class="jejak">${jejak}</div>
+    </div>
+  </section>`;
+}
+
+/* ---------- muat data ---------- */
+/* ---------- mode tertanam: halaman ini dimuat di <iframe> pada form Protokol Kemoterapi.
+   Induk mengirim data lewat postMessage ({pkPratinjau: [data...]}) setiap kali isian berubah. ---------- */
+function mulaiEmbed(){
+  document.body.classList.add('embed');
+  document.querySelector('.bar').style.display = 'none';
+  const root = $('root');
+  const lapor = () => { try { parent.postMessage({ pkTinggi: document.documentElement.scrollHeight }, location.origin); } catch (e) {} };
+  const gambar = daftar => {
+    root.innerHTML = (daftar && daftar.length) ? daftar.map(halaman).join('') : '';
+    lapor(); setTimeout(lapor, 150);
+  };
+  window.addEventListener('message', ev => {
+    if (ev.origin !== location.origin || !ev.data || !ev.data.pkPratinjau) return;
+    try { gambar(ev.data.pkPratinjau); } catch (e) { root.innerHTML = '<div class="empty-note">Pratinjau gagal: ' + esc(e.message || e) + '</div>'; lapor(); }
+  });
+  root.innerHTML = '';
+  try { parent.postMessage({ pkSiap: true }, location.origin); } catch (e) {}
+}
+
+async function main(){
+  const root = $('root');
+  if (new URLSearchParams(location.search).get('embed')) { mulaiEmbed(); return; }
+  const { data: sess } = await supabase.auth.getSession();
+  if (!sess || !sess.session) { root.innerHTML = '<div class="empty-note">Sesi login tidak ditemukan. Buka aplikasi, login, lalu klik tombol PDF lagi.</div>'; return; }
+
+  const q = new URLSearchParams(location.search);
+  const rv = q.get('review');
+  if (rv) {
+    let daftar = null;
+    try { daftar = JSON.parse(localStorage.getItem(rv) || 'null'); } catch (e) {}
+    if (!daftar || !daftar.length) { root.innerHTML = '<div class="empty-note">Data review tidak ditemukan atau sudah kedaluwarsa. Tutup tab ini lalu klik <b>Review protokol</b> lagi.</div>'; return; }
+    root.innerHTML = daftar.map(halaman).join('');
+    $('info').textContent = 'REVIEW dari form — tampilan sama dengan hasil cetak; data belum tentu tersimpan.';
+    const d = daftar[0];
+    document.title = 'Review protokol ' + ((d.protokol || {}).nama_regimen || '') + ' - ' + ((d.pasien || {}).nama || '');
+    return;
+  }
+  let ids = (q.get('jadwal') || '').split(',').map(s => s.trim()).filter(Boolean);
+  const idP = q.get('protokol');
+  if (!ids.length && idP) {
+    const r = await supabase.from('pk_jadwal').select('id,siklus_ke').eq('protokol_id', idP).neq('status', 'dibatalkan').order('siklus_ke', { ascending: true });
+    if (r.error) { root.innerHTML = '<div class="empty-note">Gagal memuat: ' + esc(r.error.message) + '</div>'; return; }
+    ids = (r.data || []).map(x => x.id);
+  }
+  if (!ids.length) { root.innerHTML = '<div class="empty-note">Tidak ada siklus untuk dicetak.</div>'; return; }
+
+  const jr = await supabase.from('pk_jadwal').select('*, pk_protokol(*)').in('id', ids);
+  if (jr.error) { root.innerHTML = '<div class="empty-note">Gagal memuat: ' + esc(jr.error.message) + '<br>Pastikan <b>supabase/schema_protokol_arsip.sql</b> sudah dijalankan.</div>'; return; }
+  const perlu = (jr.data || []).filter(j => !(j.status === 'selesai' && j.arsip)).map(j => j.id);
+  const obat = {};
+  if (perlu.length) {
+    const or = await supabase.from('pk_jadwal_obat').select('*').in('jadwal_id', perlu).order('urutan', { ascending: true });
+    if (or.error) { root.innerHTML = '<div class="empty-note">Gagal memuat obat: ' + esc(or.error.message) + '</div>'; return; }
+    (or.data || []).forEach(o => { (obat[o.jadwal_id] = obat[o.jadwal_id] || []).push(o); });
+  }
+  const urut = ids.map(id => (jr.data || []).find(j => j.id === id)).filter(Boolean);
+  const hal = urut.map(j => {
+    if (j.status === 'selesai' && j.arsip) return dariArsip(j);
+    j._obat = obat[j.id] || [];
+    return dariLive(j);
+  });
+  root.innerHTML = hal.map(halaman).join('');
+  const nArsip = hal.filter(d => d.sumber === 'arsip').length;
+  $('info').textContent = hal.length + ' siklus · ' + nArsip + ' dari arsip, ' + (hal.length - nArsip) + ' data terkini';
+  const d0 = hal[0];
+  document.title = 'Protokol ' + (d0.protokol.nama_regimen || '') + ' - ' + (d0.pasien.nama || '') + (hal.length === 1 ? ' siklus ' + d0.siklus.siklus_ke : '');
+}
+main().catch(e => { $('root').innerHTML = '<div class="empty-note">Terjadi kesalahan: ' + esc(e.message || e) + '</div>'; });
+</script>
+</body>
+</html>
