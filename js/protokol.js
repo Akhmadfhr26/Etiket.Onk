@@ -289,6 +289,7 @@
     if (!nav) return;
     nav.querySelectorAll('[data-pk-nav]').forEach(e => e.remove());
     const items = [['pk_protokol', '📝', 'Protokol Kemoterapi'], ['pk_jadwal', '🗓️', 'Jadwal Kemoterapi'], ['pk_template', '🧬', 'Template Regimen'], ['pk_arsip', '🗂️', 'Arsip Protokol']];
+    if (S.peran === 'perawat' || S.peran === 'admin') items.splice(2, 0, ['od_order', '📨', 'Order Dispensing']);
     if (S.peran === 'admin') items.push(['pk_peran', '🔑', 'Peran Pengguna']);
     const lab = document.createElement('div');
     lab.className = 'nav-section-label'; lab.setAttribute('data-pk-nav', '1'); lab.textContent = 'Protokol Kemo';
@@ -1142,6 +1143,7 @@
       setTimeout(() => (ns === 'proto' ? protoHitung() : jdHitung()), 0);
     },
     doseReset(ns, i) { const r = S.ed[ns].rows[i]; if (!r) return; r.dosis_manual = false; setTimeout(() => (ns === 'proto' ? protoHitung() : jdHitung()), 0); },
+    peran() { return S.peran; },
     protoHitung, jdHitung, pfPratinjau,
 
     // --- template ---

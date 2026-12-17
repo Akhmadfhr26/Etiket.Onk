@@ -310,3 +310,8 @@ tr.row-etiket td:nth-child(2){padding-left:46px;}
 .st-item{flex-wrap:wrap;}
 .st-kembali{width:100%;margin-top:6px;padding:8px 10px;border-radius:10px;background:#fdecea;color:#7a1d14;font-size:13px;}
 .st-badge{margin-left:auto;background:#d92d20;color:#fff;border-radius:999px;font-size:11px;font-weight:800;min-width:20px;height:20px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;}
+
+/* Order Dispensing (perawat -> Farmasi) */
+.st-stat.order b{color:#8a6d3b;} .st-stat.order{background:#fbf7ee;border-color:#eadfc4;}
+.st-card.s-tunggu_order{border-left-color:#e2d3a8;}
+.od-aksi{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}

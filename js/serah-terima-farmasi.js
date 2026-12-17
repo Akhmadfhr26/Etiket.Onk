@@ -124,14 +124,20 @@ async function stMuat() {
   const items = dok ? (dok.serah_terima_item || []).slice().sort((a, b) => (a.urutan || 0) - (b.urutan || 0)) : [];
   const byEtiket = new Map(items.map(i => [String(i.etiket_id), i]));
 
+  // ORDER DISPENSING dari perawat: hanya sediaan yang sudah diorder yang boleh di-dispensing
+  const od = await supabase.from('order_dispensing').select('*').eq('tanggal', tgl).eq('status', 'diorder');
+  if (!document.getElementById('stBody') || tgl !== ST_TGL) return;
+  if (od.error) { body.innerHTML = `<div class="msg warn">${stPesanSkema(od.error)} (Order Dispensing: jalankan <b>schema_order_dispensing.sql</b> di Supabase.)</div>`; return; }
+  const ordMap = new Map((od.data || []).map(o => [String(o.etiket_id), o]));
+
   const rows = CACHE.etiket.filter(r => localDateKey(r.tanggal_dibuat) === tgl).sort((a, b) =>
     String(a.lokasi || '').localeCompare(String(b.lokasi || ''), 'id') ||
     String(a.nama_pasien || '').localeCompare(String(b.nama_pasien || ''), 'id') ||
     (new Date(a.tanggal_dibuat) - new Date(b.tanggal_dibuat)) || ((a.hari_ke || 0) - (b.hari_ke || 0)));
-  const entries = rows.map(r => ({ id: String(r.id), s: stSnapshot(r), item: byEtiket.get(String(r.id)) || null }));
+  const entries = rows.map(r => ({ id: String(r.id), s: stSnapshot(r), item: byEtiket.get(String(r.id)) || null, order: ordMap.get(String(r.id)) || null }));
   // item yang sudah diserahkan tetapi etiketnya sudah dihapus/diubah tanggalnya: tetap tampil
   const dikenal = new Set(entries.map(e => e.id));
-  items.forEach(i => { if (!dikenal.has(String(i.etiket_id))) entries.push({ id: String(i.etiket_id), s: Object.assign({ etiket_id: i.etiket_id }, i.snapshot || {}), item: i }); });
+  items.forEach(i => { if (!dikenal.has(String(i.etiket_id))) entries.push({ id: String(i.etiket_id), s: Object.assign({ etiket_id: i.etiket_id }, i.snapshot || {}), item: i, order: null }); });
   ST_VIEW = { dok, entries };
   stGambar(body);
 }
@@ -147,7 +153,7 @@ function stToggleBuka(k) { if (ST_BUKA.has(k)) ST_BUKA.delete(k); else ST_BUKA.a
 /* Status satu sediaan: belum -> dispensing -> tunggu (diserahkan) -> terima | kembali */
 function stStatusEntry(e) {
   const it = e.item;
-  if (!it) return 'belum';
+  if (!it) return e.order ? 'belum' : 'tunggu_order'; // belum diorder perawat -> belum boleh di-dispensing
   if (it.diterima_at) return 'terima';
   if (it.dikembalikan_at) return 'kembali';
   if (it.diserahkan_at) return 'tunggu';
@@ -156,18 +162,18 @@ function stStatusEntry(e) {
 // Status pasien = yang paling butuh tindakan Farmasi
 function stStatusPasien(g) {
   const st = g.list.map(stStatusEntry);
-  for (const k of ['kembali', 'belum', 'dispensing', 'tunggu']) if (st.includes(k)) return k;
+  for (const k of ['kembali', 'belum', 'dispensing', 'tunggu', 'tunggu_order']) if (st.includes(k)) return k;
   return 'terima';
 }
-const ST_LABEL = { belum: '○ Belum diproses', dispensing: '🧪 Dispensing · siap dicek', tunggu: '⏳ Menunggu perawat', terima: '✓ Selesai diterima', kembali: '↩ Dikembalikan perawat' };
-const ST_WARNA = { belum: '#6b7a72', dispensing: '#1d6fb8', tunggu: '#9a5b00', terima: '#0f7a57', kembali: '#b42318' };
+const ST_LABEL = { tunggu_order: '⏸ Menunggu order perawat', belum: '📨 Sudah diorder · siap dispensing', dispensing: '🧪 Dispensing · siap dicek', tunggu: '⏳ Menunggu perawat', terima: '✓ Selesai diterima', kembali: '↩ Dikembalikan perawat' };
+const ST_WARNA = { tunggu_order: '#8a6d3b', belum: '#6b7a72', dispensing: '#1d6fb8', tunggu: '#9a5b00', terima: '#0f7a57', kembali: '#b42318' };
 
 function stGambar(body) {
   if (!body) return;
   const { dok, entries } = ST_VIEW;
   const aktif = !dok || dok.status === 'aktif';
   const ditutup = dok && dok.status === 'selesai';
-  const cnt = { belum: 0, dispensing: 0, tunggu: 0, terima: 0, kembali: 0 };
+  const cnt = { tunggu_order: 0, belum: 0, dispensing: 0, tunggu: 0, terima: 0, kembali: 0 };
   entries.forEach(e => cnt[stStatusEntry(e)]++);
   const total = entries.length;
   const pct = n => total ? Math.round(n / total * 100) : 0;
@@ -214,8 +220,10 @@ function stGambar(body) {
     const ruang = g.ruang || 'Tanpa ruang';
     const judulRuang = ruang !== ruangSebelum ? `<div class="st-ruang">${escapeHtml(ruang)}</div>` : '';
     ruangSebelum = ruang;
-    // tombol per pasien: Dispensing untuk yang belum diproses, Serahkan untuk yang sudah dicek
+    const nTunggu = g.list.filter(e => stStatusEntry(e) === 'tunggu_order').length;
+    // tombol per pasien: Dispensing untuk yang sudah diorder perawat, Serahkan untuk yang sudah dicek
     const aksiPasien = !aktif ? '' : `
+        ${nTunggu ? `<span class="muted" style="font-size:12px;">⏸ ${nTunggu} menunggu order perawat</span>` : ''}
         ${nBelum ? `<button class="btn small ${nDisp ? 'ghost' : ''}" data-ids="${idsDari(g, 'belum')}" data-key="${escapeHtml(g.key)}" onclick="event.stopPropagation();stDispensingTombol(this)">🧪 Dispensing (${nBelum})</button>` : ''}
         ${nDisp ? `<button class="btn small" data-ids="${idsDari(g, 'dispensing')}" onclick="event.stopPropagation();stSerahkanTombol(this)">📤 Serahkan (${nDisp})</button>` : ''}`;
     return judulRuang + `<div class="card st-card s-${st} ${terbuka ? 'open' : ''}" data-key="${escapeHtml(g.key)}">
@@ -228,7 +236,8 @@ function stGambar(body) {
         <div class="st-body">${tampil.map(e => {
           const it = e.item, s = e.s, es = stStatusEntry(e);
           const pill = {
-            belum: '<span class="pill off">○ Belum diproses</span>',
+            tunggu_order: '<span class="pill off">⏸ Belum diorder perawat</span>',
+            belum: `<span class="pill info">📨 Diorder ${e.order ? escapeHtml(stJam(e.order.diorder_at)) : ''}${e.order && e.order.diorder_oleh ? ' · ' + escapeHtml(e.order.diorder_oleh) : ''}</span>`,
             dispensing: `<span class="pill info">🧪 Dispensing ${it ? escapeHtml(stJam(it.dispensing_at)) : ''}${it && it.dispensing_oleh ? ' · ' + escapeHtml(it.dispensing_oleh) : ''}</span>`,
             tunggu: it ? `<span class="pill warn">⏳ Diserahkan ${escapeHtml(stJam(it.diserahkan_at))}</span>` : '',
             terima: it ? `<span class="pill ok">✓ Diterima ${escapeHtml(it.diterima_oleh || '')}</span> <span class="muted">${escapeHtml(stJam(it.diterima_at))}</span>` : '',
@@ -239,6 +248,7 @@ function stGambar(body) {
             dispensing: `<button class="btn small" data-ids="${escapeHtml(e.id)}" onclick="stSerahkanTombol(this)">📤 Serahkan</button>
                          <button class="btn ghost small" onclick="stUbahItem('${escapeHtml(it && it.id)}','batal_dispensing')" title="Batalkan dispensing">✕</button>`,
             tunggu: `<button class="btn ghost small" onclick="stUbahItem('${escapeHtml(it && it.id)}','tarik')" title="Tarik kembali ke Dispensing (hanya selama belum diterima perawat)">↩ Tarik</button>`,
+            tunggu_order: '',
             terima: '',
             kembali: `<button class="btn small" onclick="stUbahItem('${escapeHtml(it && it.id)}','dispensing_ulang')">🧪 Dispensing ulang</button>`
           }[es];
@@ -267,7 +277,8 @@ function stGambar(body) {
       ${cnt.kembali ? `<div class="msg bad" style="margin:10px 0 0;">↩ ${cnt.kembali} sediaan dikembalikan perawat — cek alasannya, perbaiki, lalu klik <b>Dispensing ulang</b>.
          <button class="btn small" style="margin-left:8px;" onclick="stSetFilter('kembali')">Lihat</button></div>` : ''}
       <div class="st-stats">
-        <div class="st-stat belum"><b>${cnt.belum}</b><span>○ Belum diproses</span></div>
+        <div class="st-stat order"><b>${cnt.tunggu_order}</b><span>⏸ Menunggu order perawat</span></div>
+        <div class="st-stat belum"><b>${cnt.belum}</b><span>📨 Siap dispensing</span></div>
         <div class="st-stat disp"><b>${cnt.dispensing}</b><span>🧪 Dispensing</span></div>
         <div class="st-stat tunggu"><b>${cnt.tunggu}</b><span>⏳ Menunggu perawat</span></div>
         <div class="st-stat terima"><b>${cnt.terima}</b><span>✓ Diterima</span></div>
@@ -277,7 +288,7 @@ function stGambar(body) {
       ${ditutup ? '<div class="msg warn" style="margin-top:10px;">Dokumen tanggal ini sudah ditutup. Buka kembali lewat pengaturan dokumen bila perlu menyerahkan lagi.</div>' : ''}
       ${aktif && siapSerah.length ? `<div style="margin-top:12px;"><button class="btn" data-ids="${escapeHtml(siapSerah.map(e => e.id).join(','))}" onclick="stSerahkanTombol(this)">📤 Serahkan semua yang sudah dispensing (${siapSerah.length})</button></div>` : ''}
       ${linkHtml}
-      <div class="st-chips">${chip('semua', 'Semua', total)}${chip('belum', '○ Belum diproses', cnt.belum)}${chip('dispensing', '🧪 Dispensing', cnt.dispensing)}${chip('tunggu', '⏳ Menunggu', cnt.tunggu)}${chip('terima', '✓ Diterima', cnt.terima)}${chip('kembali', '↩ Dikembalikan', cnt.kembali)}</div>
+      <div class="st-chips">${chip('semua', 'Semua', total)}${chip('tunggu_order', '⏸ Menunggu order', cnt.tunggu_order)}${chip('belum', '📨 Siap dispensing', cnt.belum)}${chip('dispensing', '🧪 Dispensing', cnt.dispensing)}${chip('tunggu', '⏳ Menunggu', cnt.tunggu)}${chip('terima', '✓ Diterima', cnt.terima)}${chip('kembali', '↩ Dikembalikan', cnt.kembali)}</div>
     </div>
     ${grup.length ? kartu : `<div class="card"><div class="muted" style="padding:14px 4px;">${total ? 'Tidak ada sediaan pada filter ini.' : 'Tidak ada etiket kemo pada tanggal ini. Pilih tanggal lain di atas.'}</div></div>`}`;
 
@@ -301,15 +312,18 @@ function stPesanError(err) { return String(stPesanSkema(err || 'Tidak ada respon
 async function stDispensing(ids, kunciPasien) {
   if (ST_SIBUK || !ST_VIEW) return;
   const set = new Set(ids.map(String));
-  const dipilih = ST_VIEW.entries.filter(e => set.has(e.id) && !e.item && CACHE.etiket.some(r => String(r.id) === e.id));
-  if (!dipilih.length) { stMuat(); return; }
+  const dipilih = ST_VIEW.entries.filter(e => set.has(e.id) && !e.item && e.order && CACHE.etiket.some(r => String(r.id) === e.id));
+  if (!dipilih.length) { alert('Sediaan belum diorder perawat. Minta perawat klik "Order Dispensing" terlebih dahulu.'); stMuat(); return; }
   stBukaKunci();
   const { data, error } = await supabase.rpc('dispensing_serah_terima', {
     p_tanggal: ST_TGL, p_items: dipilih.map(e => e.s), p_kedaluwarsa: stKedaluwarsa()
   });
   ST_SIBUK = false;
   if (error || !data) alert(stPesanError(error));
-  else ST_FOKUS = kunciPasien || (dipilih[0].s.no_rm || dipilih[0].s.pasien || '-');
+  else {
+    ST_FOKUS = kunciPasien || (dipilih[0].s.no_rm || dipilih[0].s.pasien || '-');
+    if (data.tanpa_order > 0) alert(data.tanpa_order + ' sediaan dilewati karena belum diorder perawat.');
+  }
   await stMuat();
 }
 
