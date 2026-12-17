@@ -139,7 +139,7 @@ const KOP = {
   l5: 'Jalan Ratu Agung No.1 Tenggarong Seberang Telepon (0541) 661015 Kode Pos 75572'
 };
 const KOTA = 'Tenggarong';
-const JENIS = { kemo: 'Kemo', suportif: 'Suportif', premedikasi: 'Premedikasi', postmedikasi: 'Postmedikasi', hidrasi: 'Hidrasi', obat_pulang: 'Obat pulang' };
+const JENIS = { kemo: 'Kemo', suportif: 'Suportif', premedikasi: 'Premedikasi', postmedikasi: 'Postmedikasi', hidrasi: 'Hidrasi / flush', obat_pulang: 'Obat pulang' };
 
 /* ---------- urutan tahap: sebelum terapi -> terapi -> setelah terapi ---------- */
 const FASE_P = [
@@ -198,6 +198,8 @@ function dariArsip(j){
 
 /* ---------- teks obat ---------- */
 function dosisTxt(r){
+  // cairan / flush tanpa dosis (hanya pelarut & volume) tidak diberi "…… mg"
+  if (!(r.jenis === 'kemo' || r.jenis === 'suportif') && num(r.nilai) == null && r.dosis_final == null) return '';
   if (r.dosis_final != null) return fmt(r.dosis_final) + ' mg';
   if (r.basis === 'mg_tetap' && num(r.nilai) != null) return fmt(r.nilai) + ' mg';
   return '…… mg';
@@ -238,10 +240,12 @@ function langkahTxt(r, grup){
   return t;
 }
 const terapiJ = r => r.jenis === 'kemo' || r.jenis === 'suportif';
+// penanda di ujung baris, mis. "(premedikasi)"; obat kemo tidak diberi penanda
+const tandaJenis = r => r.jenis === 'kemo' ? '' : ' <span class="kecil">(' + esc((JENIS[r.jenis] || r.jenis).toLowerCase()) + ')</span>';
 
 /* ---------- satu halaman ---------- */
 function halaman(D){
-  const P = D.pasien, R = D.protokol, S = D.siklus, rows = (D.obat || []).map((r, i) => ({ r, i })).sort((a,b) => faseIdx(a.r.jenis) - faseIdx(b.r.jenis) || (a.r.urutan||0) - (b.r.urutan||0) || a.i - b.i).map(x => x.r);
+  const P = D.pasien, R = D.protokol, S = D.siklus, rows = (D.obat || []).map((r, i) => ({ r, i })).sort((a,b) => (a.r.jenis === 'obat_pulang') - (b.r.jenis === 'obat_pulang') || (a.r.urutan||0) - (b.r.urutan||0) || a.i - b.i).map(x => x.r);
   const umur = umurTh(P.tanggal_lahir, S.tanggal);
   const jk = P.jk === 'L' ? 'Laki-laki' : P.jk === 'P' ? 'Perempuan' : '';
   const metode = S.metode_bsa === 'dubois' ? 'Du Bois' : 'Mosteller';
@@ -266,25 +270,18 @@ function halaman(D){
   // cara pemberian per hari (semua jenis kecuali obat pulang)
   const perHari = rows.filter(r => r.jenis !== 'obat_pulang');
   const hariSet = Array.from(new Set(perHari.flatMap(r => hariList(r.hari)))).sort((a,b) => a-b);
+  // satu daftar langkah per hari, bernomor berlanjut, mengikuti urutan input (tanpa sub-judul tahap)
   const cara = hariSet.map(h => {
-    const hr = perHari.filter(r => hariList(r.hari).includes(h));
-    let n = 0;
-    const blok = FASE_P.map((f, fi) => {
-      const g = hr.filter(r => faseIdx(r.jenis) === fi);
-      if (!g.length) return '';
-      // obat terapi dengan huruf kantong sama digabung menjadi satu langkah
-      const langkah = [], dipakai = new Set();
-      g.forEach(r => {
-        if (dipakai.has(r)) return;
-        let grup = null;
-        if (r.gabung && terapiJ(r)) { grup = g.filter(x => x.gabung === r.gabung && terapiJ(x)); grup.forEach(x => dipakai.add(x)); }
-        langkah.push({ r, grup });
-      });
-      const start = n + 1; n += langkah.length;
-      return '<div class="fase">' + f.judul + '</div><ol class="langkah" start="' + start + '">' +
-        langkah.map(x => '<li>' + (x.r.jenis === 'premedikasi' || x.r.jenis === 'hidrasi' ? '<span class="kecil">[' + esc(JENIS[x.r.jenis] || x.r.jenis) + ']</span> ' : '') + langkahTxt(x.r, x.grup) + '</li>').join('') + '</ol>';
-    }).join('');
-    return '<div class="hari"><div class="jdl">Hari ' + h + '</div>' + blok + '</div>';
+    const g = perHari.filter(r => hariList(r.hari).includes(h));
+    const langkah = [], dipakai = new Set();
+    g.forEach(r => {
+      if (dipakai.has(r)) return;
+      let grup = null;
+      if (r.gabung && terapiJ(r)) { grup = g.filter(x => x.gabung === r.gabung && terapiJ(x)); grup.forEach(x => dipakai.add(x)); }
+      langkah.push({ r, grup });
+    });
+    return '<div class="hari"><div class="jdl">Hari ' + h + '</div><ol class="langkah">' +
+      langkah.map(x => '<li>' + langkahTxt(x.r, x.grup) + (x.grup && x.grup.length > 1 ? '' : tandaJenis(x.r)) + '</li>').join('') + '</ol></div>';
   }).join('');
 
   const pulang = rows.filter(r => r.jenis === 'obat_pulang');
