@@ -224,16 +224,20 @@ function hitungTxt(r, s){
     default: return '';
   }
 }
-function langkahTxt(r){
-  let t = '<b>' + esc(r.nama_obat) + '</b> ' + esc(dosisTxt(r));
+// grup: daftar obat yang digabung dalam satu kantong (obat pertama = pemilik pelarut, volume, durasi & cara)
+function langkahTxt(r, grup){
+  const m = grup && grup.length > 1 ? grup : [r];
+  let t = m.map(x => '<b>' + esc(x.nama_obat) + '</b> ' + esc(dosisTxt(x))).join(' + ');
   if (r.pelarut) t += ' dalam ' + esc(r.pelarut) + (num(r.volume_ml) != null ? ' ' + esc(fmt(r.volume_ml)) + ' mL' : '');
   const cara = (r.cara || '').toLowerCase();
   const dur = durasi(r.durasi_menit);
   const c = [cara, dur ? ((cara === 'bolus' ? '' : 'dalam ') + dur) : ''].filter(Boolean).join(' ');
   if (c) t += ' ' + esc(c);
-  if (r.catatan) t += ' <span class="cat">— ' + esc(r.catatan) + '</span>';
+  const cts = m.map(x => x.catatan).filter((v, i, a) => v && a.indexOf(v) === i);
+  if (cts.length) t += ' <span class="cat">— ' + esc(cts.join('; ')) + '</span>';
   return t;
 }
+const terapiJ = r => r.jenis === 'kemo' || r.jenis === 'suportif';
 
 /* ---------- satu halaman ---------- */
 function halaman(D){
@@ -268,9 +272,17 @@ function halaman(D){
     const blok = FASE_P.map((f, fi) => {
       const g = hr.filter(r => faseIdx(r.jenis) === fi);
       if (!g.length) return '';
-      const start = n + 1; n += g.length;
+      // obat terapi dengan huruf kantong sama digabung menjadi satu langkah
+      const langkah = [], dipakai = new Set();
+      g.forEach(r => {
+        if (dipakai.has(r)) return;
+        let grup = null;
+        if (r.gabung && terapiJ(r)) { grup = g.filter(x => x.gabung === r.gabung && terapiJ(x)); grup.forEach(x => dipakai.add(x)); }
+        langkah.push({ r, grup });
+      });
+      const start = n + 1; n += langkah.length;
       return '<div class="fase">' + f.judul + '</div><ol class="langkah" start="' + start + '">' +
-        g.map(r => '<li>' + (r.jenis === 'premedikasi' || r.jenis === 'hidrasi' ? '<span class="kecil">[' + esc(JENIS[r.jenis] || r.jenis) + ']</span> ' : '') + langkahTxt(r) + '</li>').join('') + '</ol>';
+        langkah.map(x => '<li>' + (x.r.jenis === 'premedikasi' || x.r.jenis === 'hidrasi' ? '<span class="kecil">[' + esc(JENIS[x.r.jenis] || x.r.jenis) + ']</span> ' : '') + langkahTxt(x.r, x.grup) + '</li>').join('') + '</ol>';
     }).join('');
     return '<div class="hari"><div class="jdl">Hari ' + h + '</div>' + blok + '</div>';
   }).join('');
