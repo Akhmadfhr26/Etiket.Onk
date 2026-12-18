@@ -147,6 +147,12 @@ let ST_FOKUS = null;              // kunci pasien yang baru di-dispensing (digul
 const ST_BUKA = new Set();        // kunci pasien selesai yang dibuka manual
 const ST_ALASAN = { salah_pasien: 'Salah pasien', salah_obat: 'Salah obat', salah_dosis: 'Salah dosis',
                     kemasan_rusak: 'Kemasan rusak / bocor', label_tidak_sesuai: 'Label tidak sesuai', lainnya: 'Lainnya' };
+function stGeserTgl(n) { ST_TGL = addDaysKey(ST_TGL, n); stMuat(); }
+// klik kartu pasien pada papan: buka filter "semua" lalu gulir ke kartu rincian pasien itu
+function stFokusPasien(key) {
+  ST_FILTER = 'semua'; ST_BUKA.add(key); ST_FOKUS = key;
+  stGambar(document.getElementById('stBody'));
+}
 function stSetFilter(f) { ST_FILTER = f; stGambar(document.getElementById('stBody')); }
 function stToggleBuka(k) { if (ST_BUKA.has(k)) ST_BUKA.delete(k); else ST_BUKA.add(k); stGambar(document.getElementById('stBody')); }
 
@@ -262,33 +268,46 @@ function stGambar(body) {
       </div>`;
   }).join('');
 
+  // papan alur: pasien tampil sebagai kartu kecil pada tahap tempat sediaannya berada; klik judul kolom = filter
+  const TAHAP = [['tunggu_order', '⏸', 'Menunggu order'], ['belum', '📨', 'Siap dispensing'], ['dispensing', '🧪', 'Dispensing'], ['tunggu', '📤', 'Diserahkan'], ['terima', '✓', 'Diterima']];
+  if (cnt.kembali) TAHAP.push(['kembali', '↩', 'Dikembalikan']);
+  const papan = TAHAP.map(([k, ic, lb]) => {
+    const peng = semuaGrup.map(g => ({ g, n: g.list.filter(e => stStatusEntry(e) === k).length })).filter(x => x.n);
+    return `<div class="st-col c-${k} ${ST_FILTER === k ? 'on' : ''}">
+        <button class="st-col-h" onclick="stSetFilter('${ST_FILTER === k ? 'semua' : k}')" title="${ST_FILTER === k ? 'Tampilkan semua' : 'Tampilkan hanya tahap ini'}"><span>${ic} ${lb}</span><b>${cnt[k]}</b></button>
+        <div class="st-col-b">${peng.map(x => `<a class="st-pc" onclick="stFokusPasien('${escapeHtml(x.g.key)}')"><b>${escapeHtml(x.g.pasien)}</b><small>${x.n} sediaan${x.g.ruang ? ' · ' + escapeHtml(x.g.ruang) : ''}</small></a>`).join('') || '<span class="st-kosong">—</span>'}</div>
+      </div>`;
+  }).join('');
+
   body.innerHTML = `
-    <div class="card">
-      <div class="filter-line">
-        <h2 style="margin:0;">Serah terima kemo</h2>
-        <input type="date" class="st-date" value="${escapeHtml(ST_TGL)}" onchange="stGantiTgl(this.value)">
-        <button class="btn ghost small" onclick="stTglHariIni(0)">Hari ini</button>
-        <button class="btn ghost small" onclick="stTglHariIni(1)">Besok</button>
-        ${dok ? stPill(dok) : ''}
-        <span class="spacer"></span>
-        <button class="btn ghost small" onclick="stMuat()">↻ Muat ulang</button>
+    <div class="card st-top">
+      <div class="st-top-row">
+        <div class="st-top-judul">
+          <h2 style="margin:0;">Serah terima kemo</h2>
+          <div class="muted">${escapeHtml(stFmtTglPanjang(ST_TGL))} · ${semuaGrup.length} pasien · ${total} sediaan ${dok ? stPill(dok) : ''}</div>
+        </div>
+        <div class="st-datenav">
+          <button class="btn ghost small" onclick="stGeserTgl(-1)" title="Hari sebelumnya">‹</button>
+          <input type="date" class="st-date" value="${escapeHtml(ST_TGL)}" onchange="stGantiTgl(this.value)">
+          <button class="btn ghost small" onclick="stGeserTgl(1)" title="Hari berikutnya">›</button>
+          <button class="btn ghost small" onclick="stTglHariIni(0)">Hari ini</button>
+        </div>
+        <div class="st-top-act">
+          <button class="btn ghost small" onclick="stMuat()" title="Muat ulang">↻</button>
+          <button class="btn ghost small" onclick="navigate('riwayat_serah_terima')">🕘 Riwayat</button>
+        </div>
       </div>
-      <div class="muted" style="margin-top:6px;">${escapeHtml(stFmtTglPanjang(ST_TGL))} · ${semuaGrup.length} pasien · ${total} sediaan</div>
-      ${cnt.kembali ? `<div class="msg bad" style="margin:10px 0 0;">↩ ${cnt.kembali} sediaan dikembalikan perawat — cek alasannya, perbaiki, lalu klik <b>Dispensing ulang</b>.
+      ${cnt.kembali ? `<div class="msg bad" style="margin:12px 0 0;">↩ ${cnt.kembali} sediaan dikembalikan perawat — cek alasannya, perbaiki, lalu klik <b>Dispensing ulang</b>.
          <button class="btn small" style="margin-left:8px;" onclick="stSetFilter('kembali')">Lihat</button></div>` : ''}
-      <div class="st-stats">
-        <div class="st-stat order"><b>${cnt.tunggu_order}</b><span>⏸ Menunggu order perawat</span></div>
-        <div class="st-stat belum"><b>${cnt.belum}</b><span>📨 Siap dispensing</span></div>
-        <div class="st-stat disp"><b>${cnt.dispensing}</b><span>🧪 Dispensing</span></div>
-        <div class="st-stat tunggu"><b>${cnt.tunggu}</b><span>⏳ Menunggu perawat</span></div>
-        <div class="st-stat terima"><b>${cnt.terima}</b><span>✓ Diterima</span></div>
-        <div class="st-stat kembali"><b>${cnt.kembali}</b><span>↩ Dikembalikan</span></div>
+      ${ditutup ? '<div class="msg warn" style="margin-top:12px;">Dokumen tanggal ini sudah ditutup. Buka kembali lewat pengaturan dokumen bila perlu menyerahkan lagi.</div>' : ''}
+      <div class="st-board">${papan}</div>
+      <div class="st-prog" title="${cnt.terima} diterima, ${cnt.tunggu} menunggu, ${cnt.dispensing} dispensing, ${cnt.belum} siap dispensing, ${cnt.tunggu_order} menunggu order"><i class="p-terima" style="width:${pct(cnt.terima)}%"></i><i class="p-tunggu" style="width:${pct(cnt.tunggu)}%"></i><i class="p-disp" style="width:${pct(cnt.dispensing)}%"></i></div>
+      <div class="st-bar">
+        ${ST_FILTER !== 'semua' ? `<button class="btn secondary small" onclick="stSetFilter('semua')">✕ Hapus filter (${escapeHtml((ST_LABEL[ST_FILTER] || ST_FILTER))})</button>` : '<span class="muted" style="font-size:12px;">Klik judul kolom untuk memfilter · klik nama pasien untuk membuka rinciannya di bawah.</span>'}
+        <span class="spacer"></span>
+        ${aktif && siapSerah.length ? `<button class="btn" data-ids="${escapeHtml(siapSerah.map(e => e.id).join(','))}" onclick="stSerahkanTombol(this)">📤 Serahkan semua yang sudah dispensing (${siapSerah.length})</button>` : ''}
       </div>
-      <div class="st-prog" title="${cnt.terima} diterima, ${cnt.tunggu} menunggu, ${cnt.dispensing} dispensing, ${cnt.belum} belum diproses"><i class="p-terima" style="width:${pct(cnt.terima)}%"></i><i class="p-tunggu" style="width:${pct(cnt.tunggu)}%"></i><i class="p-disp" style="width:${pct(cnt.dispensing)}%"></i></div>
-      ${ditutup ? '<div class="msg warn" style="margin-top:10px;">Dokumen tanggal ini sudah ditutup. Buka kembali lewat pengaturan dokumen bila perlu menyerahkan lagi.</div>' : ''}
-      ${aktif && siapSerah.length ? `<div style="margin-top:12px;"><button class="btn" data-ids="${escapeHtml(siapSerah.map(e => e.id).join(','))}" onclick="stSerahkanTombol(this)">📤 Serahkan semua yang sudah dispensing (${siapSerah.length})</button></div>` : ''}
       ${linkHtml}
-      <div class="st-chips">${chip('semua', 'Semua', total)}${chip('tunggu_order', '⏸ Menunggu order', cnt.tunggu_order)}${chip('belum', '📨 Siap dispensing', cnt.belum)}${chip('dispensing', '🧪 Dispensing', cnt.dispensing)}${chip('tunggu', '⏳ Menunggu', cnt.tunggu)}${chip('terima', '✓ Diterima', cnt.terima)}${chip('kembali', '↩ Dikembalikan', cnt.kembali)}</div>
     </div>
     ${grup.length ? kartu : `<div class="card"><div class="muted" style="padding:14px 4px;">${total ? 'Tidak ada sediaan pada filter ini.' : 'Tidak ada etiket kemo pada tanggal ini. Pilih tanggal lain di atas.'}</div></div>`}`;
 
